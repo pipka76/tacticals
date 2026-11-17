@@ -9,7 +9,9 @@ namespace tacticals.Code.Game;
 /// Whoever gets on first claims it for his team; it goes back to neutral once everyone is off.
 ///
 /// It only moves with the full crew on it - short-handed it cannot be pushed, so move orders are
-/// ignored. Firing is not in yet.
+/// ignored. With the full crew it fires on a ground point (the player's Fire order): it turns the
+/// barrel round onto it, lobs a shell that bursts where it lands, then needs time to reload.
+/// Out of reach or short-handed, the order is ignored.
 ///
 /// Enemies go for the crew, never the gun: like the turret's, its colliders - the model's -col
 /// meshes - stay on layer 1, which spotting does not look at, so only the soldiers working it get
@@ -27,7 +29,31 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// <summary>How far past the crew spots the crew steps off when getting out.</summary>
     private const float EXIT_STEP = 3f;
 
+    private const float SHELL_SPEED = 64f;
+    private const float SHELL_FUSE = 12f;
+    private const float SHELL_RADIUS = 10f;
+    private const int SHELL_DAMAGE = 200;
+    /// <summary>Shells land inside a disc of this share of the distance, never less than <see cref="MIN_SCATTER"/> metres.</summary>
+    private const float SHELL_SCATTER = 0.03f;
+    private const float MIN_SCATTER = 2f;
+    /// <summary>Too close and the shell would burst on the crew; too far and it falls short.</summary>
+    public const float MIN_RANGE = 25f;
+    public const float MAX_RANGE = 400f;
+    private const float RELOAD_TIME = 15f;
+    /// <summary>
+    /// One hit at least this hard knocks the gun out - a shell landing close by. Damage never adds up:
+    /// bullets, however many, only ping off the steel.
+    /// </summary>
+    private const int DESTROY_DAMAGE = 150;
+    private const float TURN_SPEED = 40f; // deg per second
+    private const float AIM_TOLERANCE = 2f; // deg
+    private const float MUZZLE_AHEAD = 3.5f;
+    private const float MUZZLE_HEIGHT = 1.8f;
+
     private readonly List<Node3D> _crewSpots = new();
+    private Vector3 _fireTarget;
+    private double _reloadT;
+    private bool _destroyed;
 
     public Artillery()
     {
@@ -68,6 +94,15 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     public override void _Process(double delta)
     {
         DropFallen();
+        if (_reloadT > 0.0)
+            _reloadT -= delta;
+
+        if (IsInState(TeamEntityStates.ATTACK))
+        {
+            HandleAttack(delta);
+            StandCrewAtSpots();
+            return;
+        }
 
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
@@ -105,6 +140,94 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             return;
 
         base.MoveAlong(waypoints);
+    }
+
+    /// <summary>Whether a ground point is one the gun can shell from where it stands.</summary>
+    public bool InRange(Vector3 target)
+    {
+        float d = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z).Length();
+        return d >= MIN_RANGE && d <= MAX_RANGE;
+    }
+
+    /// <summary>
+    /// Fire order on a ground point. A direct player order, so whatever was queued is dropped.
+    /// Short-handed or out of range it does nothing, and a gun on the move stops first.
+    /// </summary>
+    public void FireAt(Vector3 target)
+    {
+        if (!IsFullyCrewed || !InRange(target))
+            return;
+
+        // Already aiming: just swing onto the new spot instead of firing at the old one first.
+        if (IsInState(TeamEntityStates.ATTACK))
+        {
+            ClearPendingStates();
+            _fireTarget = target;
+            return;
+        }
+
+        EnqueueState(TeamEntityStates.ATTACK, target, true);
+        if (IsInState(TeamEntityStates.ONTHEWAY))
+            SetNewState(TeamEntityStates.IDLE);
+    }
+
+    /// <summary>Turns onto the target, fires once the barrel is on it and the gun is loaded, then carries on.</summary>
+    private void HandleAttack(double delta)
+    {
+        if (!IsFullyCrewed || !InRange(_fireTarget))
+        {
+            ClearPendingStates();
+            SetNewState(TeamEntityStates.IDLE);
+            return;
+        }
+
+        var facing = GlobalBasis.Orthonormalized() * Vector3.Forward;
+        var current = Mathf.Atan2(-facing.X, -facing.Z);
+        var wanted = Mathf.Atan2(-(_fireTarget.X - GlobalPosition.X), -(_fireTarget.Z - GlobalPosition.Z));
+        var diff = Mathf.AngleDifference(current, wanted);
+
+        float step = Mathf.DegToRad(TURN_SPEED) * (float)delta;
+        var turn = Mathf.Abs(diff) <= step ? diff : Mathf.Sign(diff) * step;
+        if (Mathf.Abs(turn) > 0f && RaycastToTerrain(out _, out var n))
+        {
+            var yaw = current + turn;
+            var dir = new Vector3(-Mathf.Sin(yaw), 0f, -Mathf.Cos(yaw));
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(dir, n, 1f)), GlobalTransform.Origin);
+        }
+
+        if (Mathf.Abs(diff - turn) > Mathf.DegToRad(AIM_TOLERANCE) || _reloadT > 0.0)
+            return;
+
+        Fire();
+        TransitionToNextState();
+    }
+
+    private void Fire()
+    {
+        _reloadT = RELOAD_TIME;
+        Main3d.Current.Audio.Play3D("metal_hit_heavy", GlobalPosition);   // placeholder until there is a gun sound
+
+        var forward = GlobalBasis.Orthonormalized() * Vector3.Forward;
+        var muzzle = GlobalPosition + forward * MUZZLE_AHEAD + Vector3.Up * MUZZLE_HEIGHT;
+
+        var distance = new Vector2(_fireTarget.X - muzzle.X, _fireTarget.Z - muzzle.Z).Length();
+        var scatter = Mathf.Max(MIN_SCATTER, distance * SHELL_SCATTER);
+        var off = scatter * Mathf.Sqrt(System.Random.Shared.NextSingle());
+        var around = System.Random.Shared.NextSingle() * Mathf.Tau;
+        var landing = _fireTarget + new Vector3(Mathf.Cos(around) * off, 0, Mathf.Sin(around) * off);
+
+        Main3d.Current.Projectiles.Spawn(new Projectile()
+        {
+            Shooter = this,
+            Pos = muzzle,
+            Vel = Projectile.Lob(muzzle, landing, SHELL_SPEED),
+            Mask = 0b111,
+            ShooterRid = GetRid(),
+            ExtraExclude = _ownTerrainColliders,
+            Life = SHELL_FUSE,
+            Damage = SHELL_DAMAGE,
+            BlastRadius = SHELL_RADIUS
+        });
     }
 
     public override void PortTo(Vector2 coords)
@@ -160,6 +283,8 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         var nextState = GetNextState();
         if (nextState.Item1 == TeamEntityStates.ONTHEWAY || nextState.Item1 == TeamEntityStates.EXITING)
             _moveToCoords = (Vector2)nextState.Item2;
+        if (nextState.Item1 == TeamEntityStates.ATTACK)
+            _fireTarget = (Vector3)nextState.Item2;
         SetNewState(nextState.Item1);
     }
 
@@ -203,8 +328,29 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         TransitionToNextState();
     }
 
+    /// <summary>A field gun does not patrol: it would only drop the state again.</summary>
+    public override void OnBeginPatrol()
+    {
+        _preparePatrolCheckpoints.Clear();
+    }
+
+    /// <summary>Knocked out: the crew bails out and the gun is gone.</summary>
+    private void Destroy()
+    {
+        _destroyed = true;
+        foreach (var p in ExitPassengers())
+            p.SetVisible(true);
+        ClearPendingStates();
+        SetProcess(false);
+        QueueFree();
+    }
+
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
+        _damageTaken = 0;
+        if (!_destroyed && pDamage >= DESTROY_DAMAGE)
+            Destroy();
+
         if (pDamage < 50)
             Main3d.Current.Audio.Play3D("metal_ricochet", GlobalPosition);
         else

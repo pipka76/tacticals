@@ -44,6 +44,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	public bool IsExiting;
 	public bool IsPatrolArmy;
 	public bool IsBuilding;
+	public bool IsFiring;
 	private bool _IsCancelPressed;
 	/// <summary>True once per right click / Esc; reading it consumes the flag. Backs out of placing a structure.</summary>
 	public bool IsCancelPressed
@@ -224,6 +225,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			IsExiting = Input.IsActionPressed("exit_entity");
 			IsPatrolArmy = Input.IsActionPressed("patrol_army");
 			IsBuilding = Input.IsActionPressed("build_entity");
+			IsFiring = Input.IsActionPressed("fire_entity");
 
         if (Input.IsActionJustPressed("context_menu") || Input.IsActionJustPressed("ui_cancel"))
             _IsCancelPressed = true;
@@ -260,6 +262,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		else if (IsExiting) Mode = CommandMode.Exit;
 		else if (IsPatrolArmy) Mode = CommandMode.Patrol;
 		else if (IsBuilding) Mode = CommandMode.Build;
+		else if (IsFiring) Mode = CommandMode.Fire;
 		else if (IsSelecting) Mode = CommandMode.Select;
 		else Mode = CommandMode.None;
 	}

@@ -3,6 +3,12 @@ using System;
 
 namespace tacticals.Code.Game;
 
+public enum SoldierWeapon
+{
+	HANDGUN,
+	GRENADE
+}
+
 public partial class Soldier : MovableTeamEntity
 {
 	private const float SOLDIER_FOV = 60f;
@@ -23,6 +29,17 @@ public partial class Soldier : MovableTeamEntity
 	/// </summary>
 	public const float SHOT_SPREAD = 1.5f;
 	public const float BULLET_SPEED = 300f;
+	private const float GRENADE_SPEED = 22f;
+	/// <summary>Seconds in the air before a grenade goes off if it has not hit anything.</summary>
+	private const float GRENADE_FUSE = 4f;
+	private const float GRENADE_RADIUS = 6f;
+	private const int GRENADE_DAMAGE = 100;
+	/// <summary>Furthest he throws; beyond it he keeps the grenade and shoots.</summary>
+	private const float GRENADE_RANGE = 35f;
+	/// <summary>Radius of the disc the grenade lands in, as a share of the throw distance, never less than <see cref="GRENADE_MIN_SCATTER"/> metres.</summary>
+	private const float GRENADE_SCATTER = 0.05f;
+	private const float GRENADE_MIN_SCATTER = 1f;
+	private bool _hasGrenade;
 	private double _attackT = 0.0;
 	private double _eyeAngle = 0.0;
 	private double _lookoutT = 0.0;
@@ -30,6 +47,12 @@ public partial class Soldier : MovableTeamEntity
 	/// <summary>Build progress one soldier adds per second - a lone soldier puts up a tower in 20s.</summary>
 	private const float BUILD_RATE = 1f / 20f;
 	private BuildSite _buildSite;
+	/// <summary>Seconds it takes to work a supply crate for a grenade.</summary>
+	private const float ARM_TIME = 1.5f;
+	/// <summary>How close to the crate he has to be to work it.</summary>
+	private const float ARM_REACH = 2.5f;
+	private Crate _armCrate;
+	private double _armT;
 
 	public Soldier()
 	{
@@ -91,6 +114,13 @@ public partial class Soldier : MovableTeamEntity
 		{
 			ResetLookout();
 			HandleBuilding(delta);
+			return;
+		}
+
+		if (IsInState(TeamEntityStates.ARMING))
+		{
+			ResetLookout();
+			HandleArming(delta);
 			return;
 		}
 
@@ -208,8 +238,24 @@ public partial class Soldier : MovableTeamEntity
 		TransitionToNextState();
 	}
 
+	/// <summary>The weapon his next attack uses. A grenade goes first, once; after it he is back on the handgun.</summary>
+	public SoldierWeapon Weapon => _hasGrenade ? SoldierWeapon.GRENADE : SoldierWeapon.HANDGUN;
+
+	public void GiveGrenade()
+	{
+		_hasGrenade = true;
+	}
+
 	private void FireOnTarget(Vector3 target)
 	{
+		var flatToTarget = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z);
+		if (_hasGrenade && flatToTarget.Length() <= GRENADE_RANGE)
+		{
+			_hasGrenade = false;
+			ThrowGrenade(target);
+			return;
+		}
+
 		Main3d.Current.Audio.Play3D("handgun_shot", GlobalPosition);
 		var weapPos = GlobalPosition + Vector3.Up * 1.3f;
 		var fireDirection = Projectile.Scatter(target - weapPos, SHOT_SPREAD) * BULLET_SPEED;
@@ -222,6 +268,30 @@ public partial class Soldier : MovableTeamEntity
 			ShooterRid = GetRid(),
 			Life = 1,
 			Damage = 10
+		});
+	}
+
+	private void ThrowGrenade(Vector3 target)
+	{
+		Main3d.Current.Audio.Play3D("handgun_shot", GlobalPosition);   // placeholder until there is a throw sound
+		var weapPos = GlobalPosition + Vector3.Up * 1.3f;
+		// Lobbed in an arc onto a spot near the target: the further the throw, the wider it can land.
+		var distance = new Vector2(target.X - weapPos.X, target.Z - weapPos.Z).Length();
+		var scatter = Mathf.Max(GRENADE_MIN_SCATTER, distance * GRENADE_SCATTER);
+		var off = scatter * Mathf.Sqrt(System.Random.Shared.NextSingle());
+		var around = System.Random.Shared.NextSingle() * Mathf.Tau;
+		var landing = target + new Vector3(Mathf.Cos(around) * off, 0, Mathf.Sin(around) * off);
+		var vel = Projectile.Lob(weapPos, landing, GRENADE_SPEED);
+		Main3d.Current.Projectiles.Spawn(new Projectile()
+		{
+			Shooter = this,
+			Pos = weapPos,
+			Vel = vel,
+			Mask = 0b111,
+			ShooterRid = GetRid(),
+			Life = GRENADE_FUSE,
+			Damage = GRENADE_DAMAGE,
+			BlastRadius = GRENADE_RADIUS
 		});
 	}
 
@@ -252,6 +322,61 @@ public partial class Soldier : MovableTeamEntity
 	{
 		MoveTo(site.WorkSpotFor(new Vector2(GlobalPosition.X, GlobalPosition.Z)));
 		EnqueueState(TeamEntityStates.BUILDING, site);
+	}
+
+	/// <summary>
+	/// Walks to a supply crate and works it for a grenade. A direct player order, so whatever was
+	/// queued is dropped. Does nothing when he already carries one - the charge would be wasted.
+	/// </summary>
+	public void Arm(Crate crate)
+	{
+		if (_hasGrenade || crate.Charges <= 0)
+			return;
+
+		MoveTo(new Vector2(crate.GlobalPosition.X, crate.GlobalPosition.Z));
+		EnqueueState(TeamEntityStates.ARMING, crate);
+	}
+
+	private void HandleArming(double delta)
+	{
+		var crate = _armCrate;
+		if (crate == null || !GodotObject.IsInstanceValid(crate) || crate.IsQueuedForDeletion() || crate.Charges <= 0 || _hasGrenade)
+		{
+			_armCrate = null;
+			TransitionToNextState();
+			return;
+		}
+
+		// Spotting an enemy drops the work: fight first, then come back to the same crate.
+		if (CheckForEnemies(delta))
+		{
+			EnqueueState(TeamEntityStates.ATTACK, null, true);
+			EnqueueState(TeamEntityStates.ARMING, crate);
+			_armCrate = null;
+			TransitionToNextState();
+			return;
+		}
+
+		// Pushed off the crate (or the fight moved him) - walk back before carrying on.
+		var crateFlat = new Vector2(crate.GlobalPosition.X, crate.GlobalPosition.Z);
+		if (crateFlat.DistanceTo(new Vector2(GlobalPosition.X, GlobalPosition.Z)) > ARM_REACH)
+		{
+			_armCrate = null;
+			Arm(crate);
+			return;
+		}
+
+		RotateTowards(new Vector3(crate.GlobalPosition.X, 0, crate.GlobalPosition.Z));
+
+		_armT += delta;
+		if (_armT < ARM_TIME)
+			return;
+
+		_armT = 0.0;
+		if (crate.TakeCharge())
+			GiveGrenade();
+		_armCrate = null;
+		TransitionToNextState();
 	}
 
 	private void HandleBuilding(double delta)
@@ -452,6 +577,11 @@ public partial class Soldier : MovableTeamEntity
 			_moveToCoords = (Vector2)nextState.Item2;
 		if (nextState.Item1 == TeamEntityStates.BUILDING)
 			_buildSite = nextState.Item2 as BuildSite;
+		if (nextState.Item1 == TeamEntityStates.ARMING)
+		{
+			_armCrate = nextState.Item2 as Crate;
+			_armT = 0.0;
+		}
 		SetNewState(nextState.Item1);
 
 		if (stopSound) Mute();
@@ -500,7 +630,7 @@ public partial class Soldier : MovableTeamEntity
 			Visible = false;
 		}
 
-		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING))
+		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING) || IsInState(TeamEntityStates.ARMING))
 		{
 			if (_animPlayer.CurrentAnimation != "Idle")
 				_animPlayer.Play("Idle");

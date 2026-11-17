@@ -12,5 +12,6 @@ public enum TeamEntityStates
     ATTACK,
     BOARDED,
     BUILDING,
+    ARMING,
     TERMINATED
 }

@@ -7,7 +7,7 @@
 [ext_resource type="PackedScene" uid="uid://dtt33rx6lxw2r" path="res://Scenes/Game/ArtilleryParts/ArtilleryLoadDoor.tscn" id="4_6vhx4"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_art"]
-size = Vector3(3.2, 3.2, 4.813867)
+size = Vector3(3.2, 2.5106933, 2.9404175)
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_art"]
 properties/0/path = NodePath(".:position")
@@ -45,7 +45,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5764124, 0, 1.4825747)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2.5095508)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1385295141]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, -0.0069334507)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2553467, 0.009649634)
 shape = SubResource("BoxShape3D_art")
 
 [node name="ServerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=1385295139]

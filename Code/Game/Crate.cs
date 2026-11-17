@@ -24,6 +24,16 @@ public partial class Crate : TeamEntity, IPassengers
     [Export]
     public CrateContent Content { get; set; } = CrateContent.SMALL_TOWER;
 
+    /// <summary>
+    /// How many times a supply crate (<see cref="CrateContent.GRENADES"/>) can still be worked for
+    /// its goods. The crate is gone once the last one is taken.
+    /// </summary>
+    [Export]
+    public int Charges { get; set; } = 3;
+
+    /// <summary>A crate of goods handed out to soldiers, as opposed to one that builds a structure.</summary>
+    public bool IsSupply => Content == CrateContent.GRENADES;
+
     /// <summary>The soldier pulling the crate, or null when it lies on its own.</summary>
     public TeamEntity Dragger => _owner;
 
@@ -91,6 +101,22 @@ public partial class Crate : TeamEntity, IPassengers
         var rotation = RotateMatchPlane(dragDirection, n.Normalized(), (float)(1.0 - Math.Exp(-TURN_STIFFNESS * delta)));
 
         GlobalTransform = new Transform3D(new Basis(rotation), new Vector3(crateFlat.X, gnd.Y, crateFlat.Z));
+    }
+
+    /// <summary>Takes one of the supply goods. False when there is none left; the crate goes with the last one.</summary>
+    public bool TakeCharge()
+    {
+        if (Charges <= 0 || IsQueuedForDeletion())
+            return false;
+
+        Charges--;
+        if (Charges == 0)
+        {
+            ExitPassengers();
+            QueueFree();
+        }
+
+        return true;
     }
 
     /// <summary>The scene a given content type unpacks into.</summary>

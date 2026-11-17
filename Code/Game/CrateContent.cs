@@ -7,5 +7,7 @@ namespace tacticals.Code.Game;
 public enum CrateContent
 {
     SMALL_TOWER,
-    BROWNING_TURRET
+    BROWNING_TURRET,
+    /// <summary>Not a structure: a soldier who works the crate is handed a grenade, a few times over (see <see cref="Crate.Charges"/>).</summary>
+    GRENADES
 }

@@ -370,6 +370,7 @@ public partial class Player : Node3D
 				case CommandMode.Exit: HandleExitCommand(); break;
 				case CommandMode.Patrol: HandlePatrolCommand(); break;
 				case CommandMode.Build: HandleBuildCommand(); break;
+				case CommandMode.Fire: HandleFireCommand(); break;
 				default: HandleSelectCommand(); break;
 			}
 		}
@@ -404,7 +405,8 @@ public partial class Player : Node3D
 			_commandCursor?.RenderPlacement(_placementPos, _placementNormal, _placementYaw, _placement.Radius, _placementPlaceable);
 		else
 			_commandCursor?.Render(_inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
-				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f);
+				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
+				_inputs.Mode != CommandMode.Fire || !_hasHover || AnyGunCanFireAt(_hoverPos));
 	}
 
     private void HandlePatrolMode()
@@ -689,6 +691,34 @@ public partial class Player : Node3D
 			}
 		}
 	}
+	/// <summary>Fire mode click: every fully crewed gun of mine in range shells the clicked spot, selected or not.</summary>
+	private void HandleFireCommand()
+	{
+		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
+			return;
+
+		_moveToCooldown = Time.GetTicksMsec() / 1000f;
+		var map = GetParent().GetParent() as IGameMap;
+		foreach (var entity in map.GetEntities(_myTeam))
+		{
+			if (entity is Artillery gun)
+				gun.FireAt(_hoverPos);
+		}
+	}
+
+	/// <summary>Whether any of my crewed guns could shell the spot under the cursor.</summary>
+	private bool AnyGunCanFireAt(Vector3 target)
+	{
+		if (GetParent()?.GetParent() is not IGameMap map)
+			return false;
+		foreach (var entity in map.GetEntities(_myTeam))
+		{
+			if (entity is Artillery gun && gun.IsFullyCrewed && gun.InRange(target))
+				return true;
+		}
+		return false;
+	}
+
 	private void HandleExitCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) > CLICK_COOLDOWN)
@@ -732,6 +762,15 @@ public partial class Player : Node3D
 
 		if (target is Crate crate)
 		{
+			// Supply crates are worked where they lie - nothing to place.
+			if (crate.IsSupply)
+			{
+				foreach (var builder in builders)
+					builder.Arm(crate);
+				DeselectAllEntities();
+				return;
+			}
+
 			BeginPlacement(crate, builders);
 			return;
 		}

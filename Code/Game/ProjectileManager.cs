@@ -9,14 +9,40 @@ public struct Projectile
     public Vector3 Vel;
     public float Life;
     public int Damage;
+    public float BlastRadius;  // > 0: explodes (fuse end or impact) and damages everything in range
     public uint Mask;
     public Rid ShooterRid;     // for exclude
+    public Godot.Collections.Array<Rid>? ExtraExclude; // optional: more bodies the shot flies through (the shooter's own colliders)
     public TeamEntity Shooter; // optional: for attribution
+
+    public Node3D? Visual;     // optional: something to see while it flies, moved with it and freed when it ends
 
     // Debug trail (optional)
     public Vector3[]? Trail;
     public int TrailCount;
     public int TrailHead;
+
+    /// <summary>
+    /// Velocity of the given <paramref name="speed"/> that lobs a projectile from <paramref name="from"/> onto
+    /// <paramref name="to"/> under <see cref="ProjectileManager.GRAVITY"/>, taking the flatter of the two
+    /// arcs. Out of range it falls back to a 45 degree throw, which flies as far as the speed allows.
+    /// </summary>
+    public static Vector3 Lob(Vector3 from, Vector3 to, float speed)
+    {
+        float g = -ProjectileManager.GRAVITY.Y;
+        var delta = to - from;
+        var flat = new Vector3(delta.X, 0, delta.Z);
+        float d = flat.Length();
+        float h = delta.Y;
+        if (d < 0.001f)
+            return Vector3.Up * speed;
+
+        float v2 = speed * speed;
+        float disc = v2 * v2 - g * (g * d * d + 2f * h * v2);
+        float tan = disc >= 0f ? (v2 - Mathf.Sqrt(disc)) / (g * d) : 1f;
+        float angle = Mathf.Atan(tan);
+        return (flat / d * Mathf.Cos(angle) + Vector3.Up * Mathf.Sin(angle)) * speed;
+    }
 
     /// <summary>
     /// Turns an aim <paramref name="direction"/> into where the shot actually goes: anywhere inside
@@ -41,6 +67,7 @@ public struct Projectile
 
 public partial class ProjectileManager : Node3D
 {
+    public static readonly Vector3 GRAVITY = new Vector3(0, -9.81f, 0);
     private readonly List<Projectile> _projs = new();
 
     [Export] public bool DebugDrawProjectiles = false;
@@ -54,7 +81,30 @@ public partial class ProjectileManager : Node3D
     {
         if (DebugDrawProjectiles)
             EnsureTrailInitialized(ref p);
+        if (p.BlastRadius > 0f)
+            p.Visual = CreateGrenadeVisual(p.Pos);
         _projs.Add(p);
+    }
+
+    /// <summary>Placeholder look of an explosive in flight: a dark green ball.</summary>
+    private MeshInstance3D CreateGrenadeVisual(Vector3 pos)
+    {
+        var visual = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 0.12f, Height = 0.24f },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.3f, 0.15f) }
+        };
+        AddChild(visual);
+        visual.GlobalPosition = pos;
+        return visual;
+    }
+
+    private void RemoveProjectile(int i)
+    {
+        var visual = _projs[i].Visual;
+        if (visual != null && GodotObject.IsInstanceValid(visual))
+            visual.QueueFree();
+        _projs.RemoveAt(i);
     }
 
     public override void _Ready()
@@ -94,10 +144,16 @@ public partial class ProjectileManager : Node3D
         {
             var p = _projs[i];
             p.Life -= dt;
-            if (p.Life <= 0f) { _projs.RemoveAt(i); continue; }
+            if (p.Life <= 0f)
+            {
+                if (p.BlastRadius > 0f) Explode(p.Pos, p);
+                RemoveProjectile(i);
+                continue;
+            }
 
             Vector3 from = p.Pos;
-            Vector3 to   = p.Pos + p.Vel * dt; // add gravity here if desired
+            p.Vel += GRAVITY * dt;
+            Vector3 to   = p.Pos + p.Vel * dt;
 
             if (DebugDrawProjectiles)
                 EnsureTrailInitialized(ref p);
@@ -111,7 +167,9 @@ public partial class ProjectileManager : Node3D
                 CollideWithAreas = true,
             };
 
-            q.Exclude = new Godot.Collections.Array<Rid> { p.ShooterRid };
+            q.Exclude = p.ExtraExclude != null
+                ? new Godot.Collections.Array<Rid>(p.ExtraExclude) { p.ShooterRid }
+                : new Godot.Collections.Array<Rid> { p.ShooterRid };
 
             var hit = space.IntersectRay(q);
             if (hit.Count > 0)
@@ -120,7 +178,7 @@ public partial class ProjectileManager : Node3D
                     PushTrailPoint(ref p, (Vector3)hp);
 
                 HandleHit(p, hit);
-                _projs.RemoveAt(i);
+                RemoveProjectile(i);
                 continue;
             }
 
@@ -128,6 +186,8 @@ public partial class ProjectileManager : Node3D
                 PushTrailPoint(ref p, to);
 
             p.Pos = to;
+            if (p.Visual != null)
+                p.Visual.GlobalPosition = to;
             _projs[i] = p;
         }
 
@@ -235,6 +295,12 @@ public partial class ProjectileManager : Node3D
         var hitPos = (Vector3)hit["position"];
         var normal = (Vector3)hit["normal"];
 
+        if (p.BlastRadius > 0f)
+        {
+            Explode(hitPos, p);
+            return;
+        }
+
         // Find root entity (same parent-walk you already use)
         if (hit.TryGetValue("collider", out var cv) && cv.AsGodotObject() is Node n)
         {
@@ -247,5 +313,73 @@ public partial class ProjectileManager : Node3D
         }
 
         // spawn impact VFX/SFX here
+    }
+
+    private void Explode(Vector3 center, Projectile p)
+    {
+        foreach (var group in new[] { EntityGroup.GROUND_UNIT, EntityGroup.AIR_UNIT })
+        {
+            foreach (var node in GetTree().GetNodesInGroup(group))
+            {
+                if (node is not TeamEntity target) continue;
+
+                float d = target.GlobalPosition.DistanceTo(center);
+                if (d >= p.BlastRadius) continue;
+
+                int dmg = Mathf.RoundToInt(p.Damage * (1f - d / p.BlastRadius));
+                if (dmg > 0)
+                    target.TakeHit(dmg, p.Shooter, center);
+            }
+        }
+
+        SpawnExplosionEffect(center, p.BlastRadius);
+    }
+
+    /// <summary>Placeholder blast: a flash ball that swells and fades, and a burst of sparks.</summary>
+    private void SpawnExplosionEffect(Vector3 center, float radius)
+    {
+        var flashMaterial = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            AlbedoColor = new Color(1f, 0.65f, 0.2f, 0.8f)
+        };
+        var flash = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 1f, Height = 2f },
+            MaterialOverride = flashMaterial,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Scale = Vector3.One * 0.3f
+        };
+        AddChild(flash);
+        flash.GlobalPosition = center;
+
+        var tween = CreateTween();
+        tween.TweenProperty(flash, "scale", Vector3.One * radius * 0.5f, 0.3f);
+        tween.Parallel().TweenProperty(flashMaterial, "albedo_color:a", 0f, 0.3f);
+        tween.TweenCallback(Callable.From(flash.QueueFree));
+
+        var sparks = new CpuParticles3D
+        {
+            OneShot = true,
+            Amount = 40,
+            Lifetime = 0.8f,
+            Explosiveness = 1f,
+            Direction = Vector3.Up,
+            Spread = 180f,
+            InitialVelocityMin = 4f,
+            InitialVelocityMax = 10f,
+            Gravity = GRAVITY,
+            Mesh = new SphereMesh { Radius = 0.1f, Height = 0.2f },
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color(1f, 0.8f, 0.3f)
+            }
+        };
+        AddChild(sparks);
+        sparks.GlobalPosition = center;
+        sparks.Emitting = true;
+        GetTree().CreateTimer(sparks.Lifetime + 0.2f).Timeout += sparks.QueueFree;
     }
 }

@@ -358,3 +358,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.613379, -4.7683716e-07, 24.
 [node name="TurretCrate" parent="." unique_id=1714478701 instance=ExtResource("18_xjk7d")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.5, -4.7683716e-07, 20)
 Content = 1
+
+[node name="GrenadeCrate" parent="." unique_id=1714478702 instance=ExtResource("18_xjk7d")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, -4.7683716e-07, 22)
+Content = 2

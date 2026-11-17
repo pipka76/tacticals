@@ -13,5 +13,6 @@ public enum CommandMode
     Patrol,
     Board,
     Exit,
-    Build
+    Build,
+    Fire
 }

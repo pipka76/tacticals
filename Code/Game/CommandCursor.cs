@@ -27,6 +27,8 @@ public partial class CommandCursor : Node3D
     private static readonly Color BOARD_COLOR = new Color(0.35f, 0.70f, 1.00f);
     private static readonly Color EXIT_COLOR = new Color(1.00f, 0.70f, 0.25f);
     private static readonly Color BUILD_COLOR = new Color(1.00f, 0.90f, 0.35f);
+    private static readonly Color FIRE_COLOR = new Color(1.00f, 0.30f, 0.25f);
+    private static readonly Color NO_FIRE_COLOR = new Color(0.55f, 0.55f, 0.55f);
     private static readonly Color BLOCKED_COLOR = new Color(1.00f, 0.25f, 0.20f);
     private static readonly Color SLOW_COLOR = new Color(1.00f, 0.80f, 0.30f);
 
@@ -42,7 +44,7 @@ public partial class CommandCursor : Node3D
     /// Redraws the marker for this frame. Pass the same terrain hit the command handlers use, so
     /// what the player aims at and what the click resolves to cannot drift apart.
     /// </summary>
-    public void Render(CommandMode mode, bool hasHover, Vector3 hitPos, Vector3 hitNormal, float cameraDistance)
+    public void Render(CommandMode mode, bool hasHover, Vector3 hitPos, Vector3 hitNormal, float cameraDistance, bool canFire = true)
     {
         if (_overlay == null)
             return;
@@ -52,7 +54,10 @@ public partial class CommandCursor : Node3D
         if (hasHover && TryGetModeColor(mode, out var color))
         {
             float radius = BASE_RADIUS * Mathf.Clamp(cameraDistance / REF_DISTANCE, 1f, MAX_SCALE);
-            color = TintByTerrain(color, new Vector2(hitPos.X, hitPos.Z));
+            // Fire is not about walking there: it is greyed out when no gun can reach the spot.
+            color = mode == CommandMode.Fire
+                ? (canFire ? color : NO_FIRE_COLOR)
+                : TintByTerrain(color, new Vector2(hitPos.X, hitPos.Z));
 
             _overlay.DiscAt(hitPos, hitNormal, radius, new Color(color, FILL_ALPHA));
             _overlay.CircleOutlineAt(hitPos, hitNormal, radius, new Color(color, OUTLINE_ALPHA));
@@ -64,6 +69,12 @@ public partial class CommandCursor : Node3D
                 // wants to look different from move at a glance.
                 case CommandMode.Patrol:
                     _overlay.CircleOutlineAt(hitPos, hitNormal, radius * 1.6f, new Color(color, OUTLINE_ALPHA * 0.6f));
+                    break;
+
+                // Fire marks the impact area: a wider ring and a cross.
+                case CommandMode.Fire:
+                    _overlay.CircleOutlineAt(hitPos, hitNormal, radius * 1.6f, new Color(color, OUTLINE_ALPHA * 0.6f));
+                    _overlay.CrossAt(hitPos, hitNormal, radius * 0.7f, new Color(color, OUTLINE_ALPHA));
                     break;
 
                 // Exit drops passengers on a spot rather than travelling to it - mark the spot.
@@ -104,6 +115,7 @@ public partial class CommandCursor : Node3D
             case CommandMode.Board: color = BOARD_COLOR; return true;
             case CommandMode.Exit: color = EXIT_COLOR; return true;
             case CommandMode.Build: color = BUILD_COLOR; return true;
+            case CommandMode.Fire: color = FIRE_COLOR; return true;
             // Plain selection is a click on a unit, not on the ground - a ground marker would only
             // be noise.
             default: color = default; return false;
