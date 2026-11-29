@@ -122,12 +122,11 @@ public partial class GameDebug : Node
 
 	public override void _Process(double delta)
 	{
-		if (PlayerInput.Current == null)
-			return;
-
+		// Cleared every frame even with nothing to draw (the headless server has no PlayerInput),
+		// or the registers would grow without end.
 		_immediateMesh.ClearSurfaces();
 		_fillMesh.ClearSurfaces();
-		if (PlayerInput.Current.DebugToggle)
+		if (IsEnabled)
 		{
 			_immediateMesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
 			
@@ -186,6 +185,8 @@ public partial class GameDebug : Node
 	/// </summary>
 	public void RegisterPath(Vector3[] points, bool loop)
 	{
+		if (!IsEnabled)
+			return;
 		_patrolRegister.Add(new PathRecord { Points = points, Loop = loop });
 	}
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,20 +16,115 @@ public partial class MovableTeamEntity : TeamEntity
     protected List<Vector3> _patrolCheckpoints = new List<Vector3>();
     private int _patrolCheckpointsIndex = 0;
 
-    public Vector3 MoveToCoordinates
+    public Vector3 MoveToCoordinates => new Vector3(_moveToCoords.X, 0, _moveToCoords.Y);
+
+    // What a network client got from the server for the two below.
+    private Vector3[] _syncedMovePath = Array.Empty<Vector3>();
+    private Vector3[] _syncedPatrolPath = Array.Empty<Vector3>();
+
+    // The simulating peer reads its own state; a client reads what the synchronizer brought.
+    // Guarded for outside the tree (no Multiplayer there), e.g. when the spawner reads spawn state.
+    private bool ReadsOwnState => !IsInsideTree() || IsSimulated;
+
+    /// <summary>
+    /// Where the unit is headed: the current leg's target, then every leg still queued. Empty
+    /// unless it is on the way. Synchronized to clients for the debug overlay.
+    /// </summary>
+    [Export]
+    public Vector3[] NetMovePath
     {
         get
         {
-            var path = new List<Vector3>();
-            path.Add(this.GlobalPosition);
-            path.Add(new Vector3(_moveToCoords.X, 0, _moveToCoords.Y));
-            var plannedRoutes = GetPlannedRoutes();
-            foreach (var plannedRoute in plannedRoutes)
-                path.Add(new Vector3(plannedRoute.X, 0, plannedRoute.Y));
-            GameDebug.Current.RegisterPath(path.ToArray(), false);
+            if (!ReadsOwnState)
+                return _syncedMovePath;
+            if (!IsInState(TeamEntityStates.ONTHEWAY))
+                return Array.Empty<Vector3>();
 
-            return new Vector3(_moveToCoords.X, 0, _moveToCoords.Y);
+            var path = new List<Vector3> { MoveToCoordinates };
+            foreach (var leg in GetPlannedRoutes())
+                path.Add(new Vector3(leg.X, 0, leg.Y));
+            return path.ToArray();
         }
+        set => _syncedMovePath = value ?? Array.Empty<Vector3>();
+    }
+
+    /// <summary>The patrol circuit while patrolling, otherwise empty. Synchronized like NetMovePath.</summary>
+    [Export]
+    public Vector3[] NetPatrolPath
+    {
+        get
+        {
+            if (!ReadsOwnState)
+                return _syncedPatrolPath;
+            return IsInState(TeamEntityStates.PATROL) ? _patrolCheckpoints.ToArray() : Array.Empty<Vector3>();
+        }
+        set => _syncedPatrolPath = value ?? Array.Empty<Vector3>();
+    }
+
+    // Network client: the engine loop we play for this unit, from its synced state.
+    private SoundHandle? _clientLoop;
+    private StringName _clientLoopId;
+
+    /// <summary>
+    /// Network client only: plays <paramref name="id"/> as a loop that follows the unit (null for
+    /// silence). Call every frame with whatever the unit's synced state calls for - the server
+    /// doesn't send loops, since it would also have to say when they stop.
+    /// </summary>
+    protected void UpdateClientLoop(StringName id)
+    {
+        var audio = Main3d.Current?.Audio;
+        if (audio == null)
+            return;
+
+        if (id == _clientLoopId)
+        {
+            if (_clientLoop.HasValue)
+                audio.MoveTo(_clientLoop.Value, GlobalPosition);
+            return;
+        }
+
+        StopClientLoop();
+        _clientLoopId = id;
+        if (id != null)
+            _clientLoop = audio.Play3D(id, GlobalPosition, true);
+    }
+
+    private void StopClientLoop()
+    {
+        if (_clientLoop.HasValue)
+            Main3d.Current?.Audio?.Stop(_clientLoop.Value);
+        _clientLoop = null;
+        _clientLoopId = null;
+    }
+
+    public override void _ExitTree()
+    {
+        // A despawned vehicle (or the level going away) must not leave its engine running.
+        StopClientLoop();
+    }
+
+    /// <summary>
+    /// Draws the unit's route and patrol circuit on the debug overlay. Call every frame, before the
+    /// IsSimulated early-out: it works from the synced paths, so network clients get it too.
+    /// </summary>
+    protected void ReportDebugRoutes()
+    {
+        var debug = GameDebug.Current;
+        if (debug == null || !debug.IsEnabled)
+            return;
+
+        var move = NetMovePath;
+        if (move.Length > 0)
+        {
+            var path = new Vector3[move.Length + 1];
+            path[0] = GlobalPosition;
+            move.CopyTo(path, 1);
+            debug.RegisterPath(path, false);
+        }
+
+        var patrol = NetPatrolPath;
+        if (patrol.Length > 1)
+            debug.RegisterPatrolPath(patrol);
     }
 
     protected Vector3 ComputeSeparation(Vector3 myPosFlat, string group)

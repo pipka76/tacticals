@@ -42,6 +42,14 @@ public partial class Soldier : MovableTeamEntity
 	private bool _hasGrenade;
 	private double _attackT = 0.0;
 	private double _eyeAngle = 0.0;
+
+	/// <summary>Where he is looking relative to his body (the lookout sweep). Synchronized for the debug sight cone.</summary>
+	[Export]
+	public float NetEyeAngle
+	{
+		get => (float)_eyeAngle;
+		set => _eyeAngle = value;
+	}
 	private double _lookoutT = 0.0;
 	private double _lookoutD = 0.0;
 	/// <summary>Build progress one soldier adds per second - a lone soldier puts up a tower in 20s.</summary>
@@ -101,11 +109,16 @@ public partial class Soldier : MovableTeamEntity
     public override void _Process(double delta)
 	{
         HandleAnimation();
-		// Network client: the server moves and fights for him, we only show it.
-		if (!IsSimulated || IsInState(TeamEntityStates.TERMINATED))
+		if (IsInState(TeamEntityStates.TERMINATED))
 			return;
-        
+
+		// Before the client early-out: drawn from synced state, so every peer can show it.
 		ReportDebug();
+		ReportDebugRoutes();
+
+		// Network client: the server moves and fights for him, we only show it.
+		if (!IsSimulated)
+			return;
 
         if (_damageTaken > 0)
 		{
@@ -162,8 +175,6 @@ public partial class Soldier : MovableTeamEntity
 		var moveTo = GetPatrolCheckpoint();
 		if (moveTo == null)
 			return;
-
-		GameDebug.Current?.RegisterPatrolPath(_patrolCheckpoints.ToArray());
 
         var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
 

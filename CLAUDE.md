@@ -86,7 +86,8 @@ Easy to confuse:
 - Units are spawned only by the server, via the `MultiplayerSpawner` that `Plains._Ready` creates (custom spawn function, data = kind/team/position/name; unique names `UnitN`). Vehicles spawn NEUTRAL, as offline.
 - Clients don't simulate: `TeamEntity.IsSimulated` (`Multiplayer.IsServer()`, true offline too) guards each unit's `_Process`. The unit's `ServerSynchronizer` syncs `position`, `rotation`, `NetState` (current state, drives animation), `NetTeam` and `visible`. A new synced field has to be added to the scene's `SceneReplicationConfig`.
 - Orders go through **`BattleCommands`** (added by `Main3d` on both sides): run locally offline, otherwise RPC to the server, which only obeys for units of the sender's team (`BattleNetwork.TryGetTeam`). Units are addressed by path from the level root. `Player` keeps selection and picking local. Building/crate placement is still local only.
-- Not replicated yet: shot/projectile visuals and sounds on clients (damage and deaths happen on the server), win condition / `ServerLifecycle.FinishBattle`, building.
+- Sounds: `AudioManager.Play3D` on the network server doesn't play. A one-shot is sent to every client (unreliable RPC), and loops are dropped. Clients play engine loops themselves from synced state (`MovableTeamEntity.UpdateClientLoop`, in the `!IsSimulated` branch of `Tank`/`Heli`). A new looping sound needs the same treatment.
+- Not replicated yet: shot/projectile visuals on clients (damage and deaths happen on the server), win condition / `ServerLifecycle.FinishBattle`, building.
 
 ### Debug rendering
 

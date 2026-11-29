@@ -20,6 +20,12 @@ properties/3/replication_mode = 2
 properties/4/path = NodePath(".:visible")
 properties/4/spawn = true
 properties/4/replication_mode = 2
+properties/5/path = NodePath(".:NetMovePath")
+properties/5/spawn = true
+properties/5/replication_mode = 2
+properties/6/path = NodePath(".:NetPatrolPath")
+properties/6/spawn = true
+properties/6/replication_mode = 2
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_8eonc"]
 size = Vector3(3.2183151, 2.8122864, 4.8652573)

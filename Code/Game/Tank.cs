@@ -34,9 +34,14 @@ public partial class Tank : MovableTeamEntity, IPassengers
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
     {
+        ReportDebugRoutes();
+
         // Network client: the server simulates, the synchronizer brings us the result.
         if (!IsSimulated)
+        {
+            UpdateClientLoop(IsInState(TeamEntityStates.ONTHEWAY) ? "tank_driving" : null);
             return;
+        }
 
         HandleAnimation();
 

@@ -24,12 +24,43 @@ public partial class AudioManager : Node
         }
     }
 
+    // In a network battle units are simulated on the headless game server, which has nobody to
+    // play to. There a one-shot is sent to every player instead; loops (engines) are left to the
+    // clients, which start and stop them from the unit's synced state (see UpdateClientLoop).
+    private bool IsNetworkServer => Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer && Multiplayer.IsServer();
+
     // --- PLAY METHODS (return handle) ---
 
     public SoundHandle Play3D(StringName id, Vector3 worldPos, bool loop = false)
     {
         if (!IsInsideTree())
             return default;
+
+        if (IsNetworkServer)
+        {
+            if (!loop)
+                Rpc(nameof(PlayRemote3D), id.ToString(), worldPos);
+            return default;
+        }
+
+        return PlayLocal3D(id, worldPos, loop);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
+    private void PlayRemote3D(string id, Vector3 worldPos)
+    {
+        PlayLocal3D(id, worldPos, false);
+    }
+
+    /// <summary>Keeps a playing sound with whatever makes it, e.g. an engine loop with its vehicle.</summary>
+    public void MoveTo(SoundHandle handle, Vector3 worldPos)
+    {
+        if (handle.IsValid && _active.TryGetValue(handle.Id, out var node) && node is Node3D node3D)
+            node3D.GlobalPosition = worldPos;
+    }
+
+    private SoundHandle PlayLocal3D(StringName id, Vector3 worldPos, bool loop)
+    {
 
         if (!_map.TryGetValue(id, out var sfx) || sfx.Variations.Count == 0)
             return default;

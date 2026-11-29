@@ -30,9 +30,20 @@ public partial class Heli : MovableTeamEntity, IPassengers
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
     {
+        ReportDebugRoutes();
+
         // Network client: the server simulates, the synchronizer brings us the result.
+        // Take-off and engine-off are one-shots the server sends; the loops are ours to keep.
         if (!IsSimulated)
+        {
+            StringName loop = null;
+            if (IsInState(TeamEntityStates.ONTHEWAY))
+                loop = "heli_flight";
+            else if (IsInState(TeamEntityStates.HOVER) || IsInState(TeamEntityStates.LANDING))
+                loop = "heli_hover";
+            UpdateClientLoop(loop);
             return;
+        }
 
         HandleAnimation();
         
