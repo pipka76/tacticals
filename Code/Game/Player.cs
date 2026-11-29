@@ -66,6 +66,8 @@ public partial class Player : Node3D
 	private const float CRATE_REACH = 5f;          // same reach as boarding
 	private const float PLACEMENT_MIN_DRAG = 0.5f;  // shorter drags keep the previous heading
 	private const float BOX_MIN_DRAG = 6f;          // pixels; a shorter drag is still a click
+	/// <summary>How far past the map edge the camera's look point may go, in metres.</summary>
+	private const float VIEW_EDGE_MARGIN = 40f;
 	/// <summary>
 	/// Layer 5, "Picking": click-only colliders, for structures whose real colliders are too thin
 	/// to hit with the mouse. Only the click rays here look at it - bullets and sight lines don't.
@@ -339,13 +341,67 @@ public partial class Player : Node3D
 		return false;
 	}
 
+	/// <summary><paramref name="xz"/> pulled into the map rectangle grown by <paramref name="margin"/> metres.</summary>
+	private static Vector2 ClampToMap(IGameMap map, Vector2 xz, float margin)
+	{
+		var size = map.WorldSize;
+		if (size == Vector2.Zero)
+			return xz;
+
+		return new Vector2(Mathf.Clamp(xz.X, -margin, size.X + margin), Mathf.Clamp(xz.Y, -margin, size.Y + margin));
+	}
+
+	/// <summary>Ground height at the point of the map nearest to <paramref name="xz"/> - off the map, that of its edge.</summary>
+	private static float GroundHeightNear(IGameMap map, Vector2 xz)
+	{
+		// A hair inside: the height lookup counts the far edge itself as off the map.
+		const float INSET = 0.01f;
+		var size = map.WorldSize;
+		if (size != Vector2.Zero)
+			xz = new Vector2(Mathf.Clamp(xz.X, INSET, size.X - INSET), Mathf.Clamp(xz.Y, INSET, size.Y - INSET));
+
+		return map.GetTerrainHeight(xz);
+	}
+
+	/// <summary>
+	/// Keeps the point the camera looks at (screen centre on the ground) within
+	/// <see cref="VIEW_EDGE_MARGIN"/> of the map, by sliding the whole rig back. It is the look point
+	/// that is held, not the camera: the camera itself may hang out over the sea, so a unit on the
+	/// edge can be brought to the middle of the screen from any side and at any zoom.
+	/// </summary>
+	private void KeepViewOnMap(IGameMap map)
+	{
+		if (map.WorldSize == Vector2.Zero)
+			return;
+
+		var cam = _godCamera.GlobalPosition;
+		var forward = -_godCamera.GlobalBasis.Z;
+		var cam2 = new Vector2(cam.X, cam.Z);
+
+		// Looking almost level the look point runs off to the horizon - hold the camera itself then.
+		var look = cam2;
+		if (forward.Y < -0.05f)
+		{
+			float ground = GroundHeightNear(map, cam2);
+			float t = (ground - cam.Y) / forward.Y;
+			if (t > 0f)
+				look = cam2 + new Vector2(forward.X, forward.Z) * t;
+		}
+
+		var shift = ClampToMap(map, look, VIEW_EDGE_MARGIN) - look;
+		if (shift != Vector2.Zero)
+			this.Position += new Vector3(shift.X, 0f, shift.Y);
+	}
+
 	// Called every frame. 'delta' is the elapsed time since the previous frame.
 	public override void _Process(double delta)
 	{
 		var map = GetParent().GetParent() as IGameMap;
 		if (map != null)
 		{
-			var camBaseLevel = map.GetTerrainHeight(new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z)); // get height of the place where player's camera is looking at
+			// Height of the ground the camera rides over. Sampled at the nearest point of the map, so
+			// over the sea round it the camera keeps the edge's height instead of dropping to 0.
+			var camBaseLevel = GroundHeightNear(map, new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z));
 			PlayerInput.Current.SetGroundLevel(camBaseLevel);
 
 			// Ground truth of what is actually closed off; no-ops unless the debug overlay is on.
@@ -408,6 +464,8 @@ public partial class Player : Node3D
         }
 		
 		this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)delta * CAM_MOVE_SPEED;
+		if (map != null)
+			KeepViewOnMap(map);
 
 		// Last, so a route committed on this frame is already cleared when the marker is drawn.
 		if (_placement != null)

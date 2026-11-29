@@ -82,7 +82,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	/// </summary>
 	public CommandMode Mode = CommandMode.None;
     public float CameraFov = 50f;
-	public float CameraDegX = MIN_CAMERA_DEG;
+	/// <summary>Camera pitch in radians, despite the name - see AdjustFov.</summary>
+	public float CameraDegX = Mathf.DegToRad(MIN_CAMERA_DEG);
 	public float CameraY = MAX_CAMERA_Y;
 	public float CameraYaw = 0f;
 
@@ -159,7 +160,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 
 		// As FOV decreases (t down), X rotation increases (pitch up):
 		// so lerp from MaxPitchDeg at t=0 to MinPitchDeg at t=1, or invert t.
-		CameraDegX = Mathf.Pi * Mathf.Lerp(MAX_CAMERA_DEG, MIN_CAMERA_DEG, t) / 360;
+		CameraDegX = Mathf.DegToRad(Mathf.Lerp(MAX_CAMERA_DEG, MIN_CAMERA_DEG, t));
 	}
 	
 	public override void _Ready()

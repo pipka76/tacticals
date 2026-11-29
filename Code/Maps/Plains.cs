@@ -134,6 +134,7 @@ public partial class Plains : Node3D, IGameMap
 
         LoadResources();
 		GenerateSceneObjects(_map);
+		AddOcean(_map);
 		
 		var minimap = GetNode<Minimap>("Minimap");
 		if (minimap != null)
@@ -154,11 +155,50 @@ public partial class Plains : Node3D, IGameMap
 
 		LoadResources();
 		GenerateSceneObjects(_map);
+		AddOcean(_map);
 
 		var minimap = GetNode<Minimap>("Minimap");
 		if (minimap != null)
 			minimap.Generate(_map);
 	}
+
+	/// <summary>
+	/// Sea all round the map, out to the horizon - scenery only (see OceanBorder). The water stands
+	/// just below the lowest point of the map's edge. Not built on the headless server.
+	/// </summary>
+	private void AddOcean(MapBlock[][] map)
+	{
+		if (DisplayServer.GetName() == "headless")
+			return;
+
+		int w = map.Length, h = map[0].Length;
+		float edge = float.PositiveInfinity;
+		for (int i = 0; i < w; i++)
+		{
+			for (int j = 0; j < h; j++)
+			{
+				if (i != 0 && j != 0 && i != w - 1 && j != h - 1)
+					continue;
+				if (map[i][j].BiomeInfo == null)
+					continue;
+				foreach (var g in map[i][j].BiomeInfo)
+				{
+					if (g.Type == BiomeDataType.GROUND && g.LocalCoord.Y < edge)
+						edge = g.LocalCoord.Y;
+				}
+			}
+		}
+
+		if (float.IsPositiveInfinity(edge))
+			edge = 0f;
+
+		AddChild(OceanBorder.Create(w * MapConstants.BLOCK_SIZE, h * MapConstants.BLOCK_SIZE, edge));
+	}
+
+    /// <inheritdoc />
+    public Vector2 WorldSize => _map == null || _map.Length == 0
+        ? Vector2.Zero
+        : new Vector2(_map.Length * MapConstants.BLOCK_SIZE, _map[0].Length * MapConstants.BLOCK_SIZE);
 
     public float GetTerrainHeight(Vector2 coords)
     {

@@ -79,6 +79,11 @@ public partial class CampainDemo :  Node3D, IGameMap
     }
 
 
+    /// <inheritdoc />
+    public Vector2 WorldSize => _map == null || _map.Length == 0
+        ? Vector2.Zero
+        : new Vector2(_map.Length * MapConstants.BLOCK_SIZE, _map[0].Length * MapConstants.BLOCK_SIZE);
+
     public float GetTerrainHeight(Vector2 coords)
     {
         return 0;

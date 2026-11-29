@@ -19,4 +19,6 @@ public interface IGameMap
     void LoadLevel(MapBlock[][] map);
     void ToggleMinimap();
     float GetTerrainHeight(Vector2 coords);
+    /// <summary>The playable area in world XZ: the map spans 0..WorldSize. Zero before a level is built.</summary>
+    Vector2 WorldSize { get; }
 }
