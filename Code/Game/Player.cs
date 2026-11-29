@@ -10,8 +10,14 @@ public partial class Player : Node3D
 	// Player synchronized input.
 	private PlayerInput _inputs;
 	private Camera3D _godCamera;
-	private float _selectCooldown;
 	private float _moveToCooldown;
+	/// <summary>A plain select press is held; on release it becomes a click or, past the drag threshold, a box.</summary>
+	private bool _selectPressed;
+	private bool _selectBoxing;
+	private bool _wasSelecting;
+	private Vector2 _selectStart;
+	private ColorRect _selectBoxFill;
+	private ReferenceRect _selectBoxBorder;
 	private float _patrolCmdCooldown;
 	/// <summary>Waypoints collected while "move_army" is held, committed on release.</summary>
 	private readonly List<Vector3> _moveWaypoints = new List<Vector3>();
@@ -59,6 +65,7 @@ public partial class Player : Node3D
 	private const float FORMATION_JITTER = 0.35f;   // random jitter factor (0..1)
 	private const float CRATE_REACH = 5f;          // same reach as boarding
 	private const float PLACEMENT_MIN_DRAG = 0.5f;  // shorter drags keep the previous heading
+	private const float BOX_MIN_DRAG = 6f;          // pixels; a shorter drag is still a click
 	/// <summary>
 	/// Layer 5, "Picking": click-only colliders, for structures whose real colliders are too thin
 	/// to hit with the mouse. Only the click rays here look at it - bullets and sight lines don't.
@@ -112,6 +119,7 @@ public partial class Player : Node3D
 		{
 			_commandCursor = new CommandCursor { Name = "CommandCursor", TopLevel = true };
 			AddChild(_commandCursor);
+			CreateSelectionBox();
 		}
 
 		//Input.SetCustomMouseCursor(_mouse_cursor_select, Input.CursorShape.Arrow, new Vector2(0, 8));
@@ -370,9 +378,11 @@ public partial class Player : Node3D
 				case CommandMode.Patrol: HandlePatrolCommand(); break;
 				case CommandMode.Build: HandleBuildCommand(); break;
 				case CommandMode.Fire: HandleFireCommand(); break;
-				default: HandleSelectCommand(); break;
 			}
 		}
+
+		// Plain clicks and drag boxes; looks at press and release itself, so it runs every frame.
+		UpdateSelection();
 
 		if (_inputs.IsPatrolArmyReleased)
         {
@@ -462,22 +472,143 @@ public partial class Player : Node3D
         BattleCommands.Current.AddPatrolCheckpoint(_myTeam, selected, whereTo3);
     }
 
-    private void HandleSelectCommand()
+	/// <summary>
+	/// Plain select clicks, worked on press and release rather than every held frame: a press
+	/// starts a selection, dragging past <see cref="BOX_MIN_DRAG"/> pixels turns it into a box,
+	/// and letting go applies it. A click picks the one unit under the mouse (on nothing it clears
+	/// the selection); a box picks every unit of mine inside it. Shift adds to the selection
+	/// instead - a Shift-click on a selected unit takes it back out.
+	/// Only a press that starts with no command key held counts, so command clicks never select.
+	/// </summary>
+	private void UpdateSelection()
 	{
-		if ((Time.GetTicksMsec() / 1000f - _selectCooldown) > CLICK_COOLDOWN)
+		bool pressedNow = _inputs.IsSelecting && !_wasSelecting;
+		_wasSelecting = _inputs.IsSelecting;
+		var mouse = GetViewport().GetMousePosition();
+
+		if (!_selectPressed)
 		{
-			// A unit whose colliders are its model's (the artillery) is hit on a child body, not on
-			// itself, so walk up to whoever owns what was hit.
-			TeamEntity entity = null;
-			for (Node n = MouseRaycastToEntity(0b1110 | PICK_LAYER, skipBoarded: true); n != null && entity == null; n = n.GetParent())
-				entity = n as TeamEntity;
-			entity ??= MouseRaycastToGarrison();
-			if (entity != null)
+			if (pressedNow && _placement == null && _inputs.Mode == CommandMode.Select)
 			{
-				entity.IsSelected = !entity.IsSelected;
-				_selectCooldown = Time.GetTicksMsec() / 1000f;
+				_selectPressed = true;
+				_selectBoxing = false;
+				_selectStart = mouse;
 			}
+			return;
 		}
+
+		if (!_selectBoxing && (mouse - _selectStart).Length() >= BOX_MIN_DRAG)
+			_selectBoxing = true;
+
+		if (_inputs.IsSelecting)
+		{
+			if (_selectBoxing)
+				ShowSelectionBox(new Rect2(_selectStart, Vector2.Zero).Expand(mouse));
+			return;
+		}
+
+		_selectPressed = false;
+		HideSelectionBox();
+		if (_placement != null)
+			return;
+
+		bool additive = Input.IsKeyPressed(Key.Shift);
+		if (_selectBoxing)
+			SelectInBox(new Rect2(_selectStart, Vector2.Zero).Expand(mouse), additive);
+		else
+			SelectClicked(additive);
+	}
+
+	private void SelectClicked(bool additive)
+	{
+		// A unit whose colliders are its model's (the artillery) is hit on a child body, not on
+		// itself, so walk up to whoever owns what was hit.
+		TeamEntity entity = null;
+		for (Node n = MouseRaycastToEntity(0b1110 | PICK_LAYER, skipBoarded: true); n != null && entity == null; n = n.GetParent())
+			entity = n as TeamEntity;
+		entity ??= MouseRaycastToGarrison();
+
+		if (additive)
+		{
+			if (entity != null)
+				entity.IsSelected = !entity.IsSelected;
+			return;
+		}
+
+		DeselectAllEntities();
+		if (entity != null)
+			entity.IsSelected = true;
+	}
+
+	/// <summary>Every unit of mine standing inside the screen rectangle. Units inside something are left out - they go with their carrier.</summary>
+	private void SelectInBox(Rect2 box, bool additive)
+	{
+		if (!additive)
+			DeselectAllEntities();
+
+		if (GetParent()?.GetParent() is not IGameMap map)
+			return;
+
+		foreach (var entity in map.GetEntities(_myTeam))
+		{
+			if (!entity.IsVisibleInTree()
+				|| entity.IsInState(TeamEntityStates.BOARDED)
+				|| entity.IsInState(TeamEntityStates.TERMINATED))
+				continue;
+
+			var pos = entity.GlobalPosition;
+			if (_godCamera.IsPositionBehind(pos))
+				continue;
+			if (box.HasPoint(_godCamera.UnprojectPosition(pos)))
+				entity.IsSelected = true;
+		}
+	}
+
+	/// <summary>The drag rectangle: a faint fill with a border, on its own canvas layer above the 3D view.</summary>
+	private void CreateSelectionBox()
+	{
+		var layer = new CanvasLayer { Name = "SelectionBoxLayer" };
+		AddChild(layer);
+
+		_selectBoxFill = new ColorRect
+		{
+			Color = new Color(0.4f, 0.9f, 0.4f, 0.12f),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			Visible = false
+		};
+		layer.AddChild(_selectBoxFill);
+
+		_selectBoxBorder = new ReferenceRect
+		{
+			BorderColor = new Color(0.4f, 0.9f, 0.4f, 0.9f),
+			BorderWidth = 1.5f,
+			EditorOnly = false,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			Visible = false
+		};
+		layer.AddChild(_selectBoxBorder);
+	}
+
+	private void ShowSelectionBox(Rect2 box)
+	{
+		if (_selectBoxFill == null)
+			return;
+
+		foreach (Control c in new Control[] { _selectBoxFill, _selectBoxBorder })
+		{
+			c.Position = box.Position;
+			c.Size = box.Size;
+			c.Visible = true;
+		}
+	}
+
+	private void HideSelectionBox()
+	{
+		if (_selectBoxFill == null)
+			return;
+
+		_selectBoxFill.Visible = false;
+		_selectBoxBorder.Visible = false;
 	}
 
 	private static float AngleOf(Vector2 v)
@@ -826,7 +957,6 @@ public partial class Player : Node3D
 		}
 
 		DeselectAllEntities();
-		_selectCooldown = Time.GetTicksMsec() / 1000f;
 		ClearPlacement();
 	}
 
