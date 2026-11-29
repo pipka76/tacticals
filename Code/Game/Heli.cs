@@ -30,6 +30,10 @@ public partial class Heli : MovableTeamEntity, IPassengers
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
     {
+        // Network client: the server simulates, the synchronizer brings us the result.
+        if (!IsSimulated)
+            return;
+
         HandleAnimation();
         
         if (RaycastToTerrain(out var gnd, out _))

@@ -93,6 +93,10 @@ public partial class Artillery : MovableTeamEntity, IPassengers
 
     public override void _Process(double delta)
     {
+        // Network client: the server simulates, the synchronizer brings us the result.
+        if (!IsSimulated)
+            return;
+
         DropFallen();
         if (_reloadT > 0.0)
             _reloadT -= delta;

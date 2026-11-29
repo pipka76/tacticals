@@ -73,13 +73,36 @@ public partial class Soldier : MovableTeamEntity
 		AddChild(_rayCast);
 		AddToGroup(EntityGroup.GROUND_UNIT);
 		AddToGroup(EntityGroup.SOLDIERS);
+		ApplyTeamColor();
+	}
+
+	/// <summary>Blue is the model's own colour; the other teams get their uniform tinted.</summary>
+	protected override void ApplyTeamColor()
+	{
+		Color color;
+		switch (_teamMembership)
+		{
+			case TeamMembership.RED: color = Colors.Red; break;
+			case TeamMembership.GREEN: color = Colors.Green; break;
+			default: return;
+		}
+
+		var mesh = GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh");
+		if (mesh.GetActiveMaterial(2) is StandardMaterial3D mat)
+		{
+			// Duplicate so the tint isn't shared with every other soldier.
+			var unique = (StandardMaterial3D)mat.Duplicate();
+			unique.AlbedoColor = color;
+			mesh.SetSurfaceOverrideMaterial(2, unique);
+		}
 	}
 
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
 	{
         HandleAnimation();
-		if (IsInState(TeamEntityStates.TERMINATED))
+		// Network client: the server moves and fights for him, we only show it.
+		if (!IsSimulated || IsInState(TeamEntityStates.TERMINATED))
 			return;
         
 		ReportDebug();

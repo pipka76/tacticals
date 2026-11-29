@@ -37,7 +37,14 @@ public partial class Player : Node3D
 	/// <summary>Position is pinned by a press; dragging from here aims the structure.</summary>
 	private bool _placementAnchored;
     private Vector3 _homeBaseCoords;
-	private TeamMembership _myTeam;
+	private TeamMembership _myTeam = TeamMembership.BLUE;
+
+	/// <summary>The team this player commands. Set before the player enters the tree (IGameMap.SpawnPlayer).</summary>
+	public TeamMembership Team
+	{
+		get => _myTeam;
+		set => _myTeam = value;
+	}
 	
 	#region MouseCursors
 	private Texture2D _mouse_cursor_board;
@@ -85,7 +92,6 @@ public partial class Player : Node3D
 	// Called when the node enters the scene tree for the first time.
 	public override void _Ready()
 	{
-		_myTeam = TeamMembership.BLUE;
 		_inputs = GetNode<PlayerInput>("PlayerInput");
 		_godCamera = GetNode<Camera3D>("GodCamera");
 		_mouse_cursor_board = GD.Load<Texture2D>("res://Assets/UI/mouse_cursor_board.png");
@@ -116,6 +122,10 @@ public partial class Player : Node3D
 
 	private void DeployArmy()
 	{
+		// Offline sandbox only. In a network battle the game server spawns everybody's army.
+		if (Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer)
+			return;
+
 		// just test
 		var map = GetParent().GetParent() as IGameMap;
 		if (map != null)
@@ -137,19 +147,8 @@ public partial class Player : Node3D
 			for (int i = 0; i < 4; i++)
 			{
 				var enemySoldier = (TeamEntity)soldier.Instantiate();
+				// Tinted red by Soldier._Ready.
 				enemySoldier.SetMembership(TeamMembership.RED, true);
-				var mesh = enemySoldier.GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh");
-				// Get the material used in that surface (index 2 in your case)
-				var mat = mesh.GetActiveMaterial(2) as StandardMaterial3D;
-				if (mat != null)
-				{
-					// Duplicate so it’s not shared
-					var unique = (StandardMaterial3D)mat.Duplicate();
-					unique.AlbedoColor = Colors.Red;
-
-					// Assign the unique copy to this instance
-					mesh.SetSurfaceOverrideMaterial(2, unique);
-				}
 				map.SpawnEntity(enemySoldier, new Vector2(133 - i*18, 76 + i*30));
 				if (i == 2 || i == 1)
 				{
@@ -187,7 +186,7 @@ public partial class Player : Node3D
 
             var dest = GetMyBasePosition();
 			// Build ring-scatter slots around the destination
-			var slots = BuildRingScatterSlots(dest, 12, FORMATION_SPACING);
+			var slots = GameUtils.BuildRingScatterSlots(dest, 12, FORMATION_SPACING, FORMATION_JITTER);
 
 			// Sort units by their current angle around the group's centroid,
 			// and slots by their angle around the destination. This reduces crossing.
@@ -428,10 +427,7 @@ public partial class Player : Node3D
         if (selected.Count == 0)
             return;
 
-        for (int i = 0; i < selected.Count; i++)
-        {
-            selected[i].OnBeginPatrol();
-        }
+        BattleCommands.Current.BeginPatrol(_myTeam, selected);
     }
 
     private void HandlePatrolCommand()
@@ -463,10 +459,7 @@ public partial class Player : Node3D
 
         _patrolCmdCooldown = Time.GetTicksMsec() / 1000f;
 
-        for (int i = 0; i < selected.Count; i++)
-        {
-            selected[i].AddPatrolCheckpoint(whereTo3);
-        }
+        BattleCommands.Current.AddPatrolCheckpoint(_myTeam, selected, whereTo3);
     }
 
     private void HandleSelectCommand()
@@ -490,47 +483,6 @@ public partial class Player : Node3D
 	private static float AngleOf(Vector2 v)
 	{
 		return Mathf.Atan2(v.Y, v.X);
-	}
-
-	private List<Vector2> BuildRingScatterSlots(Vector2 center, int count, float spacing)
-	{
-		// Concentric rings with slight randomness, good for "loose crowd".
-		var slots = new List<Vector2>(count);
-		var rng = new RandomNumberGenerator();
-		rng.Randomize();
-
-		// Always put one near the center (slightly jittered)
-		if (count <= 0) return slots;
-		slots.Add(center + new Vector2(
-			rng.RandfRange(-spacing, spacing) * 0.15f,
-			rng.RandfRange(-spacing, spacing) * 0.15f
-		));
-
-		int placed = 1;
-		int ring = 1;
-		while (placed < count)
-		{
-			float radius = ring * spacing;
-			// Number of slots on this ring based on circumference / spacing
-			int ringSlots = Mathf.Max(6, Mathf.FloorToInt((2.0f * Mathf.Pi * radius) / spacing));
-
-			for (int i = 0; i < ringSlots && placed < count; i++)
-			{
-				float baseAngle = (i / (float)ringSlots) * Mathf.Tau;
-				float angleJitter = rng.RandfRange(-1f, 1f) * (FORMATION_JITTER * 0.35f);
-				float rJitter = rng.RandfRange(-1f, 1f) * (FORMATION_JITTER * spacing * 0.25f);
-
-				float a = baseAngle + angleJitter;
-				float r = radius + rJitter;
-				var offset = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
-				slots.Add(center + offset);
-				placed++;
-			}
-
-			ring++;
-		}
-
-		return slots;
 	}
 
 	private static Vector2 ComputeCentroidXZ(List<MovableTeamEntity> units)
@@ -594,7 +546,7 @@ public partial class Player : Node3D
 		Vector2 dest = new Vector2(last.X, last.Z);
 
 		// Build ring-scatter slots around the destination
-		var slots = BuildRingScatterSlots(dest, selected.Count, FORMATION_SPACING);
+		var slots = GameUtils.BuildRingScatterSlots(dest, selected.Count, FORMATION_SPACING, FORMATION_JITTER);
 
 		// Sort units by their current angle around the group's centroid,
 		// and slots by their angle around the destination. This reduces crossing.
@@ -618,11 +570,7 @@ public partial class Player : Node3D
 		for (int i = 0; i < _moveWaypoints.Count - 1; i++)
 			sharedLegs.Add(new Vector2(_moveWaypoints[i].X, _moveWaypoints[i].Z));
 
-		for (int i = 0; i < selected.Count; i++)
-		{
-			var route = new List<Vector2>(sharedLegs) { slots[i] };
-			selected[i].MoveAlong(route);
-		}
+		BattleCommands.Current.Move(_myTeam, selected, sharedLegs, slots.GetRange(0, selected.Count));
 
 		_moveWaypoints.Clear();
 	}
@@ -668,21 +616,12 @@ public partial class Player : Node3D
 			var interactWith = MouseRaycastToTeamEntity();
 			if (interactWith == null)
 				return;
-			if (interactWith is IPassengers iPass)
+			if (interactWith is IPassengers)
 			{
 				_moveToCooldown = Time.GetTicksMsec() / 1000f;
 				var map = GetParent().GetParent() as IGameMap;
-				foreach (var p in map.GetEntities(_myTeam))
-				{
-					if (!p.IsSelected)
-						continue;
-					
-					if ((p.GlobalPosition - interactWith.GlobalPosition).Length() > iPass.BoardReach)
-						continue;
-					
-					if(iPass.BoardPassenger(p) && iPass.HidesPassengers)
-						p.SetVisible(false);
-				}
+				var boarding = map.GetEntities(_myTeam).Where(p => p.IsSelected).ToList();
+				BattleCommands.Current.Board(_myTeam, boarding, interactWith);
 
 				// Boarding hides the soldiers inside the vehicle, so their selection goes with them.
 				// Hooking up a crate leaves them on foot, likely to be ordered on straight away.
@@ -698,12 +637,7 @@ public partial class Player : Node3D
 			return;
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
-		var map = GetParent().GetParent() as IGameMap;
-		foreach (var entity in map.GetEntities(_myTeam))
-		{
-			if (entity is Artillery gun)
-				gun.FireAt(_hoverPos);
-		}
+		BattleCommands.Current.Fire(_myTeam, _hoverPos);
 	}
 
 	/// <summary>Whether any of my crewed guns could shell the spot under the cursor.</summary>
@@ -728,16 +662,10 @@ public partial class Player : Node3D
 				var whereTo = _hoverPos;
 				_moveToCooldown = Time.GetTicksMsec() / 1000f;
 				var map = GetParent().GetParent() as IGameMap;
-				foreach (var entity in map.GetEntities(_myTeam).Concat(GetGarrisons()))
-				{
-					if (!entity.IsSelected || !entity.IsMemberOf(_myTeam))
-						continue;
-
-					if (entity is TeamEntity and IPassengers iPass)
-					{
-						entity.EnqueueState(TeamEntityStates.EXITING, new Vector2(whereTo.X, whereTo.Z));
-					}
-				}
+				var exiting = map.GetEntities(_myTeam).Concat(GetGarrisons())
+					.Where(e => e.IsSelected && e.IsMemberOf(_myTeam) && e is IPassengers)
+					.ToList();
+				BattleCommands.Current.Exit(_myTeam, exiting, new Vector2(whereTo.X, whereTo.Z));
 			}
 		}
 	}

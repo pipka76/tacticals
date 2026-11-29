@@ -12,7 +12,7 @@ public interface IGameMap
 
     IEnumerable<TeamEntity> GetEntities(TeamMembership? memberOf = null);
     /// <summary>Spawns the local player, owned by this peer (1 when offline).</summary>
-    Player SpawnPlayer(Vector2 globalFlatPosition);
+    Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE);
     public void SpawnEntity(Node3D entity, Vector2 globalFlatPosition);
     void GenerateLevel();
     /// <summary>Like GenerateLevel, but builds the level from a map generated elsewhere (the game server).</summary>

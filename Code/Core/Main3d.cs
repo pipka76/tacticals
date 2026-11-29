@@ -37,6 +37,8 @@ public partial class Main3d : Node
 	public override void _Ready()
 	{
 		Current = this;
+		// Same node path on the server and every player, so its order RPCs reach the server.
+		AddChild(new BattleCommands { Name = "BattleCommands" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{
@@ -172,24 +174,35 @@ public partial class Main3d : Node
 			menu.Hide();
 	}
 
-	private IGameMap ChangeLevel(PackedScene scene, MapBlock[][] mapData)
+	/// <summary>Frees the current level, if any, and puts the menu background back.</summary>
+	public void EndGame()
+	{
+		UnloadLevel();
+		(GetNode("MenuBackground") as Node3D).Visible = true;
+	}
+
+	private void UnloadLevel()
 	{
 		// Drop the handle before freeing, so nothing dereferences a disposed level mid-teardown.
 		Map = null;
 
-		// Remove old level if any.
 		var mapRoot = GetNode("Map");
 		foreach (Node child in mapRoot.GetChildren())
 		{
 			mapRoot.RemoveChild(child);
 			child.QueueFree();
 		}
+	}
+
+	private IGameMap ChangeLevel(PackedScene scene, MapBlock[][] mapData)
+	{
+		UnloadLevel();
 
 		// Add new level.
 		var li = scene.Instantiate();
 		if (li is IGameMap map)
 		{
-			mapRoot.AddChild(li);
+			GetNode("Map").AddChild(li);
 			if (mapData != null)
 				map.LoadLevel(mapData);
 			else

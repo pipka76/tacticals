@@ -19,9 +19,76 @@ public partial class Plains : Node3D, IGameMap
 
 	public FlowFieldManager PathField => _mgr;
 
+	/// <summary>Unit kinds the game server can spawn (BattleNetwork), by the key it sends.</summary>
+	public static readonly IReadOnlyDictionary<string, string> UnitScenes = new Dictionary<string, string>
+	{
+		[UNIT_SOLDIER] = "res://Scenes/Game/Soldier.tscn",
+		[UNIT_TANK] = "res://Scenes/Game/Tank.tscn",
+		[UNIT_HELI] = "res://Scenes/Game/Heli.tscn",
+		[UNIT_ARTILLERY] = "res://Scenes/Game/Artillery.tscn",
+	};
+	public const string UNIT_SOLDIER = "soldier";
+	public const string UNIT_TANK = "tank";
+	public const string UNIT_HELI = "heli";
+	public const string UNIT_ARTILLERY = "artillery";
+
+	// Replicates units the game server creates to every player, under Entities.
+	private MultiplayerSpawner _spawner;
+
 	public override void _Ready()
 	{
 		_entities = GetNode<Node>("Entities");
+
+		// Sibling of Entities, not inside it: GetEntities treats every child there as a unit.
+		_spawner = new MultiplayerSpawner { Name = "UnitSpawner" };
+		AddChild(_spawner);
+		_spawner.SpawnPath = _spawner.GetPathTo(_entities);
+		_spawner.SpawnFunction = Callable.From<Variant, Node>(CreateUnit);
+	}
+
+	/// <summary>
+	/// Game server only: creates a unit and replicates it to the players. <paramref name="name"/>
+	/// must be unique - it is how commands find the unit on every peer.
+	/// </summary>
+	public TeamEntity SpawnNetworkUnit(string kind, TeamMembership team, Vector2 globalFlatPosition, string name)
+	{
+		var data = new Godot.Collections.Dictionary
+		{
+			["kind"] = kind,
+			["team"] = (int)team,
+			["x"] = globalFlatPosition.X,
+			["z"] = globalFlatPosition.Y,
+			["name"] = name,
+		};
+		return _spawner.Spawn(data) as TeamEntity;
+	}
+
+	/// <summary>The spawner's custom spawn: runs on the server and, from the same data, on every player.</summary>
+	private Node CreateUnit(Variant data)
+	{
+		var d = data.AsGodotDictionary();
+		var kind = d["kind"].AsString();
+		if (!UnitScenes.TryGetValue(kind, out var path))
+		{
+			GD.PrintErr($"Plains: unknown unit kind '{kind}'");
+			return null;
+		}
+
+		var unit = GD.Load<PackedScene>(path).Instantiate<TeamEntity>();
+		unit.Name = d["name"].AsString();
+		var team = (TeamMembership)d["team"].AsInt32();
+		// Before it enters the tree: _Ready tints it by team.
+		if (team != TeamMembership.NEUTRAL)
+			unit.SetMembership(team);
+
+		var flat = new Vector2(d["x"].AsSingle(), d["z"].AsSingle());
+		// Entities is a plain Node, so the local position is the global one. Units settle onto
+		// the terrain themselves once they run.
+		unit.Position = new Vector3(flat.X, GetTerrainHeight(flat), flat.Y);
+
+		if (Multiplayer.IsServer())
+			BattleNetwork.Current?.OnServerUnitCreated(unit);
+		return unit;
 	}
 
     private void LoadResources()
@@ -124,7 +191,8 @@ public partial class Plains : Node3D, IGameMap
 	{
 		// Every block's grass goes into one map-wide MultiMesh - a MultiMesh per block meant
 		// 10k GPU buffers and 10k draw calls for ~48 instances each, which defeats the point.
-		var grassInstances = new List<Transform3D>();
+		// The headless game server never draws it - and it is millions of tufts.
+		var grassInstances = DisplayServer.GetName() == "headless" ? null : new List<Transform3D>();
 
 		for (int i = 0; i < map.Length; i++)
 		{
@@ -232,7 +300,7 @@ public partial class Plains : Node3D, IGameMap
 	/// </summary>
 	private MultiMeshInstance3D BuildGrass(List<Transform3D> instances)
 	{
-		if (instances.Count == 0)
+		if (instances == null || instances.Count == 0)
 			return null;
 
 		var mm = new MultiMesh();
@@ -432,6 +500,12 @@ public partial class Plains : Node3D, IGameMap
 		// single MultiMesh in BuildGrass() once every block has been visited.
 		// Seeded from the block coordinates so every peer builds the identical level.
 		const int grassPerSubBlock = 256;
+		if (grassInstances == null)
+		{
+			result.Add(terrain);
+			return result;
+		}
+
 		var rng = new RandomNumberGenerator();
 		rng.Seed = (ulong)((long)map[i][j].Coordinates.X * 73856093 ^ (long)map[i][j].Coordinates.Y * 19349663);
 
@@ -572,11 +646,12 @@ public partial class Plains : Node3D, IGameMap
         return null;
 	}
 
-	public Player SpawnPlayer(Vector2 globalFlatPosition)
+	public Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE)
 	{
 		var player = (Player)_playerScene.Instantiate();
 		// Before AddChild: Player._Ready checks whether we own its input.
 		player.PlayerId = Multiplayer.GetUniqueId();
+		player.Team = team;
 		GetNode<Node>("Players").AddChild(player);
 		player.GlobalPosition = new Vector3(globalFlatPosition.X, 0, globalFlatPosition.Y);
 		return player;

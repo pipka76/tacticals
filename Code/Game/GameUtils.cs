@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 
 public class GameUtils
@@ -35,6 +36,51 @@ public class GameUtils
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// <paramref name="count"/> spots in concentric rings around <paramref name="center"/>, with
+    /// slight randomness - a loose crowd rather than a parade grid. The first is the centre itself.
+    /// </summary>
+    /// <param name="jitter">How far off the ideal ring the spots wander, as a share of the spacing (0..1).</param>
+    public static List<Vector2> BuildRingScatterSlots(Vector2 center, int count, float spacing, float jitter = 0.35f)
+    {
+        var slots = new List<Vector2>(Math.Max(count, 0));
+        var rng = new RandomNumberGenerator();
+        rng.Randomize();
+
+        // Always put one near the center (slightly jittered)
+        if (count <= 0) return slots;
+        slots.Add(center + new Vector2(
+            rng.RandfRange(-spacing, spacing) * 0.15f,
+            rng.RandfRange(-spacing, spacing) * 0.15f
+        ));
+
+        int placed = 1;
+        int ring = 1;
+        while (placed < count)
+        {
+            float radius = ring * spacing;
+            // Number of slots on this ring based on circumference / spacing
+            int ringSlots = Mathf.Max(6, Mathf.FloorToInt((2.0f * Mathf.Pi * radius) / spacing));
+
+            for (int i = 0; i < ringSlots && placed < count; i++)
+            {
+                float baseAngle = (i / (float)ringSlots) * Mathf.Tau;
+                float angleJitter = rng.RandfRange(-1f, 1f) * (jitter * 0.35f);
+                float rJitter = rng.RandfRange(-1f, 1f) * (jitter * spacing * 0.25f);
+
+                float a = baseAngle + angleJitter;
+                float r = radius + rJitter;
+                var offset = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+                slots.Add(center + offset);
+                placed++;
+            }
+
+            ring++;
+        }
+
+        return slots;
     }
 
     private const string SELECTION_RING_PATH = "res://Assets/Game/SelectionRing.fbx";

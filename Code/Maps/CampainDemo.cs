@@ -54,11 +54,12 @@ public partial class CampainDemo :  Node3D, IGameMap
         return _entities.GetChildren().Cast<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
     }
     
-    public Player SpawnPlayer(Vector2 globalFlatPosition)
+    public Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE)
     {
         var player = (Player)_playerScene.Instantiate();
         // Before AddChild: Player._Ready checks whether we own its input.
         player.PlayerId = Multiplayer.GetUniqueId();
+        player.Team = team;
         GetNode<Node>("Players").AddChild(player);
         player.GlobalPosition = new Vector3(globalFlatPosition.X, 0, globalFlatPosition.Y);
         return player;

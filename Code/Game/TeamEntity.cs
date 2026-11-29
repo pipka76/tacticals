@@ -30,6 +30,36 @@ public partial class TeamEntity : CharacterBody3D
         _teamMembership = TeamMembership.NEUTRAL;
     }
 
+    /// <summary>
+    /// Current state, synchronized to clients by the unit's ServerSynchronizer. In a network game
+    /// only the server runs the state machine; clients just show it (animation, hiding the dead).
+    /// </summary>
+    [Export]
+    public int NetState
+    {
+        get => (int)_enityState;
+        set => _enityState = (TeamEntityStates)value;
+    }
+
+    /// <summary>Team, synchronized like NetState - a vehicle changes hands when it is boarded.</summary>
+    [Export]
+    public int NetTeam
+    {
+        get => (int)_teamMembership;
+        set => _teamMembership = (TeamMembership)value;
+    }
+
+    /// <summary>
+    /// Whether this peer runs the entity's behaviour. Offline that's us (the offline peer is the
+    /// server); in a network game only the game server does, clients render what it syncs.
+    /// </summary>
+    protected bool IsSimulated => Multiplayer.IsServer();
+
+    /// <summary>Tints the model in its team's colour. Called from _Ready, so set the team before adding the entity.</summary>
+    protected virtual void ApplyTeamColor()
+    {
+    }
+
     public void SetMembership(TeamMembership team, bool enemyTeam = false)
     {
         _teamMembership = team;

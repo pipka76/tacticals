@@ -38,6 +38,9 @@ public partial class ServerAuth : Node
 		{
 			// Started by hand (e.g. local testing): no API to redeem tickets with, accept everyone.
 			GD.Print("ServerAuth: not started by the API, accepting all peers");
+			// Still take part in the handshake: clients always authenticate (Main3d), and a
+			// server without an AuthCallback never answers them, so they'd never get through.
+			_multiplayer.AuthCallback = Callable.From<long, byte[]>((peerId, _) => _multiplayer.CompleteAuth((int)peerId));
 			return;
 		}
 
