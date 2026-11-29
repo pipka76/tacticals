@@ -204,7 +204,7 @@ public partial class BattleCommands : Node
 		{
 			var carrier = FindOwned(team, path);
 			if (carrier is IPassengers)
-				carrier.EnqueueState(TeamEntityStates.EXITING, whereTo);
+				carrier.OrderExit(whereTo);
 		}
 	}
 

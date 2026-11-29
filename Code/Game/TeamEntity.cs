@@ -90,6 +90,12 @@ public partial class TeamEntity : CharacterBody3D
         return routes;
     }
 
+    /// <summary>Exit order for a carrier: by default the passengers get out once what is under way is done.</summary>
+    public virtual void OrderExit(Vector2 whereTo)
+    {
+        EnqueueState(TeamEntityStates.EXITING, whereTo);
+    }
+
     /// <summary>Drops everything still queued, without touching the state the entity is in right now.</summary>
     protected void ClearPendingStates()
     {

@@ -177,6 +177,18 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             SetNewState(TeamEntityStates.IDLE);
     }
 
+    /// <summary>Getting out is a direct order: the crew drops the aim (and the reload wait) rather than queue behind it.</summary>
+    public override void OrderExit(Vector2 whereTo)
+    {
+        if (IsInState(TeamEntityStates.ATTACK))
+        {
+            ClearPendingStates();
+            SetNewState(TeamEntityStates.IDLE);
+        }
+
+        base.OrderExit(whereTo);
+    }
+
     /// <summary>Turns onto the target, fires once the barrel is on it and the gun is loaded, then carries on.</summary>
     private void HandleAttack(double delta)
     {
@@ -198,10 +210,17 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         {
             var yaw = current + turn;
             var dir = new Vector3(-Mathf.Sin(yaw), 0f, -Mathf.Cos(yaw));
-            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(dir, n, 1f)), GlobalTransform.Origin);
+            // Tilt the heading into the ground plane ourselves. Left horizontal, RotateMatchPlane
+            // would project it and swing its heading a little on a slope; the next frame would
+            // measure from there and the error would add up until the barrel could not reach
+            // the target at all.
+            var nn = n.Normalized();
+            if (nn.Y > 0.01f)
+                dir.Y = -(dir.X * nn.X + dir.Z * nn.Z) / nn.Y;
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(dir.Normalized(), nn, 1f)), GlobalTransform.Origin);
         }
 
-        if (Mathf.Abs(diff - turn) > Mathf.DegToRad(AIM_TOLERANCE) || _reloadT > 0.0)
+        if (Mathf.Abs(diff) > step + Mathf.DegToRad(AIM_TOLERANCE) || _reloadT > 0.0)
             return;
 
         Fire();
