@@ -29,7 +29,7 @@ public static class ForestHeatmapGenerator
             slopeMin: 0, slopeMax: 50,
             elevMid: 50, elevWidth: 70,
             waterNear: 300, waterFar: 1000,
-            blurRadius: 5, rngSeed: 1337);
+            blurRadius: 5, rngSeed: Random.Shared.Next());
 		
         return bmp;
     }

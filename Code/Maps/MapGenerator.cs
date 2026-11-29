@@ -69,7 +69,11 @@ public class MapGenerator
         //biomes.SavePng("biometest.png");
         InitializeFlowField(mgr);
 
-        InitUsingHeatmap(mm, biomes);
+        // Ground heights come on their own now; the forest heatmap only places trees.
+        var heights = HeightmapGenerator.Generate(
+            new Vector2I(_mapWidth * MapConstants.BIOMEHEATMAPSCALE, _mapHeight * MapConstants.BIOMEHEATMAPSCALE),
+            (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE);
+        InitUsingHeightmap(mm, heights);
         //var river = GenerateRiver();
         //river.Draw(mm);
         GenerateBases(mm);
@@ -435,11 +439,9 @@ public class MapGenerator
         return n < 50;
     }
 
-    private void InitUsingHeatmap(MapBlock[][] mm, Image heatmap, float amplification = 300f)
+    /// <summary>Fills every block with its GROUND samples, heights taken from <paramref name="heights"/> ([x, y] per sample cell).</summary>
+    private void InitUsingHeightmap(MapBlock[][] mm, float[,] heights)
     {
-        //int width = heatmap.GetWidth();
-        //int height = heatmap.GetHeight();
-        
         for (int i = 0; i < _mapWidth; i++)
         {
             for (int j = 0; j < _mapHeight; j++)
@@ -449,11 +451,11 @@ public class MapGenerator
                 {
                     for (int l = 0; l < MapConstants.BIOMEHEATMAPSCALE; l++)
                     {
-                        Color px = heatmap.GetPixel( i * MapConstants.BIOMEHEATMAPSCALE + k, j * MapConstants.BIOMEHEATMAPSCALE + l);
+                        float h = heights[i * MapConstants.BIOMEHEATMAPSCALE + k, j * MapConstants.BIOMEHEATMAPSCALE + l];
                         bd.Add(new BiomeData()
                         {
                             Type = BiomeDataType.GROUND,
-                            LocalCoord = new Vector3(k, (px.A == 0 ? 0.001f : px.A) * amplification, l)
+                            LocalCoord = new Vector3(k, h, l)
                         });
                     }
                 }
