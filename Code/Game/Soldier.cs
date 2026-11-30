@@ -239,7 +239,9 @@ public partial class Soldier : MovableTeamEntity
 		_attackT = ATTACK_INTERVAL;
 
 		// Target can disappear (freed) or be unset.
-		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || _enemyTarget.IsMemberOf(TeamMembership.NEUTRAL))
+		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || !_enemyTarget.IsHostileTo(_teamMembership)
+			// The grenade is gone (or the tank got out of reach): the handgun can't hurt armour.
+			|| (_enemyTarget.IsArmored && !CanGrenade(_enemyTarget.GlobalPosition + Vector3.Up * 1.2f)))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -274,6 +276,13 @@ public partial class Soldier : MovableTeamEntity
 
 	/// <summary>The weapon his next attack uses. A grenade goes first, once; after it he is back on the handgun.</summary>
 	public SoldierWeapon Weapon => _hasGrenade ? SoldierWeapon.GRENADE : SoldierWeapon.HANDGUN;
+
+	/// <summary>Whether he has a grenade and <paramref name="target"/> is within a throw.</summary>
+	private bool CanGrenade(Vector3 target)
+	{
+		var flat = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z);
+		return _hasGrenade && flat.Length() <= GRENADE_RANGE;
+	}
 
 	public void GiveGrenade()
 	{
@@ -514,12 +523,16 @@ public partial class Soldier : MovableTeamEntity
 			if (entity.IsInState(TeamEntityStates.TERMINATED))
 				continue;
 
-			// Filter enemies
-			if (entity.IsMemberOf(_teamMembership) || entity.IsMemberOf(TeamMembership.NEUTRAL))
+			// Filter enemies: by whose it is, so an enemy's empty tank (a decoy) counts too.
+			if (!entity.IsHostileTo(_teamMembership))
 				continue;
 
 			// Approx aim point: enemy center-ish
 			var enemyPos = entity.GlobalPosition + Vector3.Up * 1.2f;
+
+			// Armour: not worth a bullet, only a grenade in throwing range.
+			if (entity.IsArmored && !CanGrenade(enemyPos))
+				continue;
 			var d2 = myEye.DistanceSquaredTo(enemyPos);
 			if (d2 >= bestD2)
 				continue;

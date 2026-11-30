@@ -20,6 +20,8 @@ public partial class GameDebug : Node
 
 	private List<SightRecord> _sightRegister = new List<SightRecord>();
 	private List<PathRecord> _patrolRegister = new List<PathRecord>();
+	/// <summary>The routes of the last finished frame, for the minimap (BattleHud).</summary>
+	private List<PathRecord> _lastPaths = new List<PathRecord>();
 	// Rect2 is a struct, so these two stay allocation-free even with thousands of cells a frame.
 	private List<Rect2> _blockedAreaRegister = new List<Rect2>();
 	private List<Rect2> _blockedCellRegister = new List<Rect2>();
@@ -139,6 +141,7 @@ public partial class GameDebug : Node
 			DrawSightFills();
 		}
 		_sightRegister.Clear();
+		(_lastPaths, _patrolRegister) = (_patrolRegister, _lastPaths);
 		_patrolRegister.Clear();
 		_blockedAreaRegister.Clear();
 		_blockedCellRegister.Clear();
@@ -171,6 +174,16 @@ public partial class GameDebug : Node
 		_immediateMesh.SurfaceSetColor(color);
 		_immediateMesh.SurfaceAddVertex(from);
 		_immediateMesh.SurfaceAddVertex(to);
+	}
+
+	/// <summary>
+	/// Move routes and patrol circuits registered over the last frame (empty unless the overlay is
+	/// on), so the minimap can draw them too.
+	/// </summary>
+	public IEnumerable<(Vector3[] Points, bool Loop)> Paths()
+	{
+		foreach (var record in _lastPaths)
+			yield return (record.Points, record.Loop);
 	}
 
 	/// <summary>A closed patrol circuit - the last point links back to the first.</summary>

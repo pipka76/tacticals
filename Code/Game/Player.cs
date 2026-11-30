@@ -122,6 +122,7 @@ public partial class Player : Node3D
 			_commandCursor = new CommandCursor { Name = "CommandCursor", TopLevel = true };
 			AddChild(_commandCursor);
 			CreateSelectionBox();
+			BattleHud.Current?.SetTeam(_myTeam);
 		}
 
 		//Input.SetCustomMouseCursor(_mouse_cursor_select, Input.CursorShape.Arrow, new Vector2(0, 8));
@@ -414,7 +415,15 @@ public partial class Player : Node3D
 
 		// One ground pick for the whole frame, taken after the camera has been moved into this
 		// frame's pose so the marker does not trail the view while panning or zooming.
-		_hasHover = MouseRaycastToTerrain(out _hoverPos, out _hoverNormal);
+		// With the big map open, the mouse points at the map instead: the spot it shows is the hover.
+		var bigMap = BattleHud.Current?.IsMapOpen == true ? BattleHud.Current.BigMapView : null;
+		if (bigMap != null)
+		{
+			_hasHover = map != null && MapViewToGround(bigMap, map, out _hoverPos);
+			_hoverNormal = Vector3.Up;
+		}
+		else
+			_hasHover = MouseRaycastToTerrain(out _hoverPos, out _hoverNormal);
 
 		// Read every frame so a stray right click is not left over for the next placement.
 		bool cancel = _inputs.IsCancelPressed;
@@ -422,10 +431,13 @@ public partial class Player : Node3D
 		// The mode says which command is being aimed; the click confirms it.
 		if (_placement != null)
 		{
-			HandlePlacement(cancel);
+			// Placing a structure needs the battlefield: it waits while the big map is open.
+			if (bigMap == null)
+				HandlePlacement(cancel);
 		}
 		else if (_inputs.IsSelecting)
 		{
+			// PlayerInput lets only move, patrol and select through while the big map is open.
 			switch (_inputs.Mode)
 			{
 				case CommandMode.Move: HandleMoveToCommand(); break;
@@ -471,7 +483,7 @@ public partial class Player : Node3D
 		if (_placement != null)
 			_commandCursor?.RenderPlacement(_placementPos, _placementNormal, _placementYaw, _placement.Radius, _placementPlaceable);
 		else
-			_commandCursor?.Render(_inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
+			_commandCursor?.Render(bigMap != null ? CommandMode.None : _inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
 				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
 				_inputs.Mode != CommandMode.Fire || !_hasHover || AnyGunCanFireAt(_hoverPos));
 	}
@@ -571,10 +583,88 @@ public partial class Player : Node3D
 			return;
 
 		bool additive = Input.IsKeyPressed(Key.Shift);
-		if (_selectBoxing)
+		var bigMap = BattleHud.Current?.IsMapOpen == true ? BattleHud.Current.BigMapView : null;
+		if (bigMap != null)
+		{
+			if (_selectBoxing)
+				SelectInMapBox(bigMap, new Rect2(_selectStart, Vector2.Zero).Expand(mouse), additive);
+			else
+				SelectMapIcon(bigMap, mouse, additive);
+		}
+		else if (_selectBoxing)
 			SelectInBox(new Rect2(_selectStart, Vector2.Zero).Expand(mouse), additive);
 		else
 			SelectClicked(additive);
+	}
+
+	/// <summary>
+	/// The ground at the spot of the map the mouse is over on <paramref name="view"/> (the big
+	/// map); false off the map's own area.
+	/// </summary>
+	private bool MapViewToGround(MinimapView view, IGameMap map, out Vector3 ground)
+	{
+		var local = view.ScreenToLocal(GetViewport().GetMousePosition());
+		if (!view.MapRect().HasPoint(local))
+		{
+			ground = Vector3.Inf;
+			return false;
+		}
+
+		var xz = view.LocalToWorld(local);
+		ground = new Vector3(xz.X, GroundHeightNear(map, xz), xz.Y);
+		return true;
+	}
+
+	/// <summary>
+	/// A click on the big map: picks the units of the icon under the mouse - all of a grouped
+	/// icon's. On no icon of mine it clears the selection. Shift adds them instead, or takes them
+	/// back out if they are all selected already.
+	/// </summary>
+	private void SelectMapIcon(MinimapView view, Vector2 screen, bool additive)
+	{
+		var units = new List<TeamEntity>();
+		var icon = view.IconAt(view.ScreenToLocal(screen));
+		if (icon != null)
+			AddSelectable(icon, units);
+
+		if (additive)
+		{
+			bool allSelected = units.All(u => u.IsSelected);
+			foreach (var unit in units)
+				unit.IsSelected = !allSelected;
+			return;
+		}
+
+		DeselectAllEntities();
+		foreach (var unit in units)
+			unit.IsSelected = true;
+	}
+
+	/// <summary>A drag box on the big map: every unit of mine whose icon it touches.</summary>
+	private void SelectInMapBox(MinimapView view, Rect2 screenBox, bool additive)
+	{
+		if (!additive)
+			DeselectAllEntities();
+
+		var box = new Rect2(view.ScreenToLocal(screenBox.Position), Vector2.Zero).Expand(view.ScreenToLocal(screenBox.End));
+		var units = new List<TeamEntity>();
+		foreach (var icon in view.DrawnIcons)
+			if (box.Intersects(icon.Rect))
+				AddSelectable(icon, units);
+		foreach (var unit in units)
+			unit.IsSelected = true;
+	}
+
+	/// <summary>The live units of mine an icon stands for (skulls and enemy marks have none).</summary>
+	private void AddSelectable(MinimapView.IconGroup icon, List<TeamEntity> units)
+	{
+		foreach (var member in icon.Members)
+		{
+			var unit = member.Entity;
+			if (unit != null && IsInstanceValid(unit) && unit.IsMemberOf(_myTeam)
+				&& !unit.IsInState(TeamEntityStates.TERMINATED))
+				units.Add(unit);
+		}
 	}
 
 	private void SelectClicked(bool additive)
@@ -625,7 +715,8 @@ public partial class Player : Node3D
 	/// <summary>The drag rectangle: a faint fill with a border, on its own canvas layer above the 3D view.</summary>
 	private void CreateSelectionBox()
 	{
-		var layer = new CanvasLayer { Name = "SelectionBoxLayer" };
+		// Above the HUD (layer 1), so a box dragged on the big map shows over it.
+		var layer = new CanvasLayer { Name = "SelectionBoxLayer", Layer = 2 };
 		AddChild(layer);
 
 		_selectBoxFill = new ColorRect

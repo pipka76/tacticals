@@ -63,6 +63,8 @@ public partial class TeamEntity : CharacterBody3D
     public void SetMembership(TeamMembership team, bool enemyTeam = false)
     {
         _teamMembership = team;
+        if (team != TeamMembership.NEUTRAL)
+            Owner = team;
         if (enemyTeam)
             AddToGroup(EntityGroup.ENEMY);
     }
@@ -135,6 +137,7 @@ public partial class TeamEntity : CharacterBody3D
         if (_teamMembership != TeamMembership.NEUTRAL && !entity.IsMemberOf(_teamMembership))
             return false;
         _teamMembership = entity.Team;
+        Owner = entity.Team;
         entity.SetNewState(TeamEntityStates.BOARDED);
         
         _passengers.Add(entity);
@@ -267,9 +270,14 @@ public partial class TeamEntity : CharacterBody3D
         return true;
     }
 
+    /// <summary>Team of whoever hit this last - the killer's, once it is dead (Spotting credits kills with it).</summary>
+    public TeamMembership? LastHitBy { get; private set; }
+
     public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
         _damageTaken += pDamage;
+        if (pShooter != null && GodotObject.IsInstanceValid(pShooter))
+            LastHitBy = pShooter.Team;
         HitTaken(pDamage, pShooter, hitPos);
     }
     
@@ -283,4 +291,26 @@ public partial class TeamEntity : CharacterBody3D
     }
 
     public TeamMembership Team => _teamMembership;
+
+    /// <summary>
+    /// Whose it is: the team that deployed it or last got in. An emptied vehicle goes NEUTRAL (anyone
+    /// may get in) but stays its last crew's - for the enemy it is still a hostile vehicle, a decoy
+    /// it can't tell from a manned one. Null for something nobody ever had. Server / offline only.
+    /// </summary>
+    public TeamMembership? Owner { get; set; }
+
+    /// <summary>
+    /// An enemy of <paramref name="team"/>: manned by another team, or empty and last owned by one.
+    /// </summary>
+    public bool IsHostileTo(TeamMembership team)
+    {
+        if (_teamMembership == team)
+            return false;
+        if (_teamMembership != TeamMembership.NEUTRAL)
+            return true;
+        return Owner.HasValue && Owner.Value != team && Owner.Value != TeamMembership.NEUTRAL;
+    }
+
+    /// <summary>Armour rifle fire can't hurt: only a grenade is worth throwing at it (Soldier).</summary>
+    public virtual bool IsArmored => false;
 }

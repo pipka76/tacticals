@@ -50,12 +50,14 @@ public partial class Plains : Node3D, IGameMap
 	/// Game server only: creates a unit and replicates it to the players. <paramref name="name"/>
 	/// must be unique - it is how commands find the unit on every peer.
 	/// </summary>
-	public TeamEntity SpawnNetworkUnit(string kind, TeamMembership team, Vector2 globalFlatPosition, string name)
+	/// <param name="owner">Whose an empty vehicle is (TeamEntity.Owner); a manned unit is its team's.</param>
+	public TeamEntity SpawnNetworkUnit(string kind, TeamMembership team, Vector2 globalFlatPosition, string name, TeamMembership? owner = null)
 	{
 		var data = new Godot.Collections.Dictionary
 		{
 			["kind"] = kind,
 			["team"] = (int)team,
+			["owner"] = owner.HasValue ? (int)owner.Value : -1,
 			["x"] = globalFlatPosition.X,
 			["z"] = globalFlatPosition.Y,
 			["name"] = name,
@@ -80,6 +82,9 @@ public partial class Plains : Node3D, IGameMap
 		// Before it enters the tree: _Ready tints it by team.
 		if (team != TeamMembership.NEUTRAL)
 			unit.SetMembership(team);
+		// Only the server judges ownership (Spotting, targeting); players get it in the data anyway.
+		if (d.TryGetValue("owner", out var owner) && owner.AsInt32() >= 0)
+			unit.Owner = (TeamMembership)owner.AsInt32();
 
 		var flat = new Vector2(d["x"].AsSingle(), d["z"].AsSingle());
 		// Entities is a plain Node, so the local position is the global one. Units settle onto
@@ -136,17 +141,20 @@ public partial class Plains : Node3D, IGameMap
 		GenerateSceneObjects(_map);
 		AddOcean(_map);
 		
-		var minimap = GetNode<Minimap>("Minimap");
-		if (minimap != null)
-			minimap.Generate(_map);
+		OpenHud();
 	}
 
 	public void ToggleMinimap()
 	{
-        var minimap = GetNode<Minimap>("Minimap");
-		if (minimap != null)
-			minimap.Visible = !minimap.Visible;
-    }
+		BattleHud.Current?.ToggleMap();
+	}
+
+	private void OpenHud()
+	{
+		// The headless game server has no GUI.
+		if (DisplayServer.GetName() != "headless")
+			BattleHud.Current?.Open(_map);
+	}
 
     public void LoadLevel(MapBlock[][] map)
 	{
@@ -157,9 +165,7 @@ public partial class Plains : Node3D, IGameMap
 		GenerateSceneObjects(_map);
 		AddOcean(_map);
 
-		var minimap = GetNode<Minimap>("Minimap");
-		if (minimap != null)
-			minimap.Generate(_map);
+		OpenHud();
 	}
 
 	/// <summary>

@@ -348,7 +348,8 @@ public partial class BattleNetwork : Node
 		foreach (var pos in GameUtils.BuildRingScatterSlots(slot.Spawn, army.SoldierCount, SOLDIER_SPACING))
 			level.SpawnNetworkUnit(Plains.UNIT_SOLDIER, slot.Team, pos, NextUnitName());
 
-		// Vehicles come empty, as offline: neutral until the player's soldiers get in.
+		// Vehicles come empty, as offline: neutral until the player's soldiers get in, but owned by
+		// the player's team (parked on its map, hostile to the others).
 		var vehicles = Enumerable.Repeat(Plains.UNIT_TANK, army.TankCount)
 			.Concat(Enumerable.Repeat(Plains.UNIT_HELI, army.HeliCount))
 			.Concat(Enumerable.Repeat(Plains.UNIT_ARTILLERY, army.ArtiCount))
@@ -357,7 +358,7 @@ public partial class BattleNetwork : Node
 		var park = NearestPassable(slot.Spawn + (middle - slot.Spawn).Normalized() * VEHICLE_OFFSET);
 		var spots = GameUtils.BuildRingScatterSlots(park, vehicles.Count, VEHICLE_SPACING);
 		for (int i = 0; i < vehicles.Count; i++)
-			level.SpawnNetworkUnit(vehicles[i], TeamMembership.NEUTRAL, spots[i], NextUnitName());
+			level.SpawnNetworkUnit(vehicles[i], TeamMembership.NEUTRAL, spots[i], NextUnitName(), slot.Team);
 
 		if (army.MotoBikeCount > 0 || army.TruckCount > 0)
 			GD.Print($"BattleNetwork: {army.MotoBikeCount} motorbikes and {army.TruckCount} trucks skipped - no such units yet");
@@ -405,6 +406,14 @@ public partial class BattleNetwork : Node
 			count++;
 		}
 		GD.Print($"BattleNetwork: peer {peer} has the level, sending {count} units");
+	}
+
+	/// <summary>Server: every player whose level is built, with the team they command.</summary>
+	public IEnumerable<(long Peer, TeamMembership Team)> ReadyPlayers()
+	{
+		foreach (var slot in _slots.Values)
+			if (slot.LevelReady)
+				yield return (slot.Peer, slot.Team);
 	}
 
 	/// <summary>Server: the team ENet peer <paramref name="peer"/> commands, if they are in the battle.</summary>

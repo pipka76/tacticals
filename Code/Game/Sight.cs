@@ -57,6 +57,22 @@ public static class Sight
     /// <paramref name="target"/> (or something under it). Walls and cover are left in; only what is
     /// in <paramref name="exclude"/> is looked through.
     /// </summary>
+    /// <summary>
+    /// Whether nothing of the environment (terrain, trees, buildings - layer 1) stands between
+    /// <paramref name="eye"/> and <paramref name="point"/>: a look at a spot rather than at a unit.
+    /// </summary>
+    public static bool CanSeePoint(Node3D from, Vector3 eye, Vector3 point, Godot.Collections.Array<Rid> exclude)
+    {
+        var ray = new PhysicsRayQueryParameters3D
+        {
+            From = eye,
+            To = point,
+            CollisionMask = 0b1,
+            Exclude = exclude
+        };
+        return from.GetWorld3D().DirectSpaceState.IntersectRay(ray).Count == 0;
+    }
+
     public static bool HasLineOfSight(Node3D from, Vector3 eye, Node3D target, Vector3 aim, Godot.Collections.Array<Rid> exclude)
     {
         var ray = new PhysicsRayQueryParameters3D

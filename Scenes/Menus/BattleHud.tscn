@@ -1,0 +1,106 @@
+[gd_scene format=3 uid="uid://c7battlehud01"]
+
+[ext_resource type="Script" path="res://Code/UI/BattleHud.cs" id="1_hud"]
+[ext_resource type="PackedScene" uid="uid://d0bvq7bfrgiyw" path="res://Scenes/Menus/MinimapView.tscn" id="2_view"]
+[ext_resource type="Texture2D" uid="uid://coahobi4qatjo" path="res://Assets/UI/Minimap/Soldier.svg" id="3_soldier"]
+[ext_resource type="Texture2D" uid="uid://bta8p332lb1rm" path="res://Assets/UI/Minimap/Tank.svg" id="4_tank"]
+[ext_resource type="Texture2D" uid="uid://bxxousy5jubcl" path="res://Assets/UI/Minimap/Heli.svg" id="5_heli"]
+[ext_resource type="Texture2D" uid="uid://b3ktojk6ksnhx" path="res://Assets/UI/Minimap/Artillery.svg" id="6_artillery"]
+[ext_resource type="Texture2D" uid="uid://b1exbss7k5bry" path="res://Assets/UI/Minimap/Skull.svg" id="7_skull"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+bg_color = Color(0.17, 0.17, 0.17, 0.9)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[node name="BattleHud" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+SoldierIcon = ExtResource("3_soldier")
+TankIcon = ExtResource("4_tank")
+HeliIcon = ExtResource("5_heli")
+ArtilleryIcon = ExtResource("6_artillery")
+SkullIcon = ExtResource("7_skull")
+
+[node name="MinimapArea" type="AspectRatioContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.8
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -16.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+alignment_horizontal = 2
+alignment_vertical = 0
+
+[node name="MinimapFrame" type="PanelContainer" parent="MinimapArea"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
+
+[node name="Margin" type="MarginContainer" parent="MinimapArea/MinimapFrame"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Minimap" parent="MinimapArea/MinimapFrame/Margin" instance=ExtResource("2_view")]
+layout_mode = 2
+
+[node name="BigMap" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="BigMap"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0.45)
+
+[node name="BigMapArea" type="AspectRatioContainer" parent="BigMap"]
+layout_mode = 1
+anchors_preset = 15
+anchor_left = 0.04
+anchor_top = 0.04
+anchor_right = 0.96
+anchor_bottom = 0.96
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BigMapFrame" type="PanelContainer" parent="BigMap/BigMapArea"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
+
+[node name="Margin" type="MarginContainer" parent="BigMap/BigMapArea/BigMapFrame"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Map" parent="BigMap/BigMapArea/BigMapFrame/Margin" instance=ExtResource("2_view")]
+layout_mode = 2
+mouse_filter = 0
+IconSize = 0.03
+InteractiveIcons = true

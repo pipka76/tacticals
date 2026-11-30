@@ -39,6 +39,8 @@ public partial class Main3d : Node
 		Current = this;
 		// Same node path on the server and every player, so its order RPCs reach the server.
 		AddChild(new BattleCommands { Name = "BattleCommands" });
+		// Likewise: the server tells each player what their team has spotted.
+		AddChild(new Spotting { Name = "Spotting" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{
@@ -178,6 +180,7 @@ public partial class Main3d : Node
 	public void EndGame()
 	{
 		UnloadLevel();
+		BattleHud.Current?.Close();
 		(GetNode("MenuBackground") as Node3D).Visible = true;
 	}
 
@@ -185,6 +188,7 @@ public partial class Main3d : Node
 	{
 		// Drop the handle before freeing, so nothing dereferences a disposed level mid-teardown.
 		Map = null;
+		Spotting.Current?.Clear();
 
 		var mapRoot = GetNode("Map");
 		foreach (Node child in mapRoot.GetChildren())

@@ -30,16 +30,13 @@ public partial class CampainDemo :  Node3D, IGameMap
 
         LoadResources();
 		
-        var minimap = GetNode<Minimap>("Minimap");
-        if (minimap != null && _map != null)
-            minimap.Generate(_map);
+        if (_map != null && DisplayServer.GetName() != "headless")
+            BattleHud.Current?.Open(_map);
     }
 
     public void ToggleMinimap()
     {
-        var minimap = GetNode<Minimap>("Minimap");
-        if (minimap != null)
-            minimap.Visible = !minimap.Visible;
+        BattleHud.Current?.ToggleMap();
     }
     
     private void LoadResources()

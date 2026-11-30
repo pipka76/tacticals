@@ -1,0 +1,29 @@
+[gd_scene format=3 uid="uid://d0bvq7bfeaspw"]
+
+[node name="MinimapUnitIcon" type="TextureRect"]
+texture_filter = 4
+offset_right = 12.0
+offset_bottom = 12.0
+pivot_offset = Vector2(6, 6)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Count" type="Label" parent="."]
+visible = false
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -12.0
+offset_top = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
+theme_override_constants/outline_size = 4
+text = "2"
+horizontal_alignment = 2
+vertical_alignment = 2

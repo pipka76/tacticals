@@ -1,75 +1,288 @@
 using Godot;
 using System;
-using tacticals.Code.Maps.Generators;
+using tacticals.Code.Maps;
+using static MapBlock;
 
-public partial class Minimap : Node2D
+/// <summary>
+/// Renders the minimap picture of a map, in the flat low-poly look of the models: height as
+/// terraced flat bands with a dark lip on each step's shadow side (like the tree tiers), forests
+/// as rounded raised blobs terraced the same way in their own greens, rivers in the water's teal, and a sand + sea ring around the map like
+/// the level's OceanBorder. Shown in PrepareForBattle and in the battle HUD (BattleHud).
+/// </summary>
+public static class Minimap
 {
-	private Sprite2D _texture;
-	private Sprite2D _foresttexture;
-	private const int PixelSize = 4;
-	
-	// Called when the node enters the scene tree for the first time.
-	public override void _Ready()
-	{
-		_texture = GetNode<Sprite2D>("MinimapTexture");
-		_foresttexture= GetNode<Sprite2D>("ForestMap");
-	}
+    /// <summary>Image pixels per map block.</summary>
+    private const int BlockPixels = 8;
+    /// <summary>Sea ring around the map, in pixels (sand beach included).</summary>
+    private const int Margin = 16;
+    private const int BeachPixels = 3;
+    private const int Bands = 7;
+    /// <summary>Width of the shadow lip on a step / of a forest's shadow, in pixels.</summary>
+    private const int Lip = 2;
 
-	/// <summary>Minimap picture of a map; also shown in PrepareForBattle before the level is built.</summary>
-	public static Image CreateImage(MapBlock[][] map)
-	{
-		// Create an image
-		var img = Image.CreateEmpty(map.Length * PixelSize, map[0].Length * PixelSize, false, Image.Format.Rgba8);
-		img.Fill(Colors.Transparent); // Optional
+    // Sampled from the game's materials: ground, tree crowns (lit / tier underside),
+    // water.gdshader shallow colour, OceanBorder sand, the sea as rendered.
+    private static readonly Color[] BandColors =
+    {
+        new("#5c9e45"), new("#6ba64a"), new("#7eab52"), new("#93ae5c"),
+        new("#a8ad68"), new("#b9aa7a"), new("#cbc2a6"),
+    };
+    // Forest by height band, low to high, around the tree crowns' green.
+    private static readonly Color[] ForestColors =
+    {
+        new("#2f6236"), new("#386b3b"), new("#3e7340"), new("#4a7c45"),
+        new("#56844a"), new("#638c50"), new("#719457"),
+    };
+    /// <summary>The crowns' shaded rim on the south-east edge of a forest.</summary>
+    private const float ForestRimShade = 0.62f;
+    private static readonly Color River = new(0.10f, 0.48f, 0.52f);
+    private static readonly Color Stone = new("#7d7468");
+    private static readonly Color Sand = new(0.76f, 0.70f, 0.52f);
+    private static readonly Color Sea = new("#293d63");
+    private const float StepShade = 0.75f;
+    private const float ForestShadowOnGround = 0.8f;
 
-		for (int i = 0; i < map.Length; i++)
-		{
-			for (int j = 0; j < map[0].Length; j++)
-			{
-				switch (map[i][j].BlockType)
-				{
-					case MapBlockType.PLAIN:
-						img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("green"));
-						break;
-					case MapBlockType.RIVER:
-						img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("blue"));
-						break;
-					default:
-						break;
-				}
+    /// <summary>
+    /// The map's own area starts this far into the image (as a fraction of the image size, both
+    /// axes) and ends as far before its far edge; the rest is the sea ring.
+    /// </summary>
+    public static float MapInset(MapBlock[][] map) => (float)Margin / (map.Length * BlockPixels + 2 * Margin);
 
-                if (map[i][j].BiomeInfo != null && map[i][j].BiomeInfo.Count > 0)
+    public static Image CreateImage(MapBlock[][] map)
+    {
+        const int s = MapConstants.BIOMEHEATMAPSCALE;
+        int w = map.Length * s;
+        int h = map[0].Length * s;
+
+        var heights = new float[w, h];
+        var forest = new float[w, h];
+        var river = new float[w, h];
+        float minH = float.MaxValue, maxH = float.MinValue;
+
+        for (int i = 0; i < map.Length; i++)
+        {
+            for (int j = 0; j < map[0].Length; j++)
+            {
+                var block = map[i][j];
+                FillHeights(block, i, j, heights);
+                for (int k = 0; k < s; k++)
+                for (int l = 0; l < s; l++)
                 {
-                    img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("darkgreen"));
+                    minH = Math.Min(minH, heights[i * s + k, j * s + l]);
+                    maxH = Math.Max(maxH, heights[i * s + k, j * s + l]);
+                    if (block.BlockType == MapBlockType.RIVER)
+                        river[i * s + k, j * s + l] = 1f;
                 }
-    
-				// switch (map[i][j].StructureType)
-				// {
-				// 	case MapBlockStructureType.BASE:
-				// 		img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("brown"));
-				// 		break;
-    //                 case MapBlockStructureType.TANK:
-    //                     img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("orange"));
-    //                     break;
-    //                 case MapBlockStructureType.TOWER:
-    //                     img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("red"));
-    //                     break;
-    //                 case MapBlockStructureType.BUNKER:
-    //                     img.FillRect(new Rect2I(map[i][j].Coordinates * PixelSize, PixelSize, PixelSize), new Color("purple"));
-    //                     break;
-    //             }
+
+                if (block.BiomeInfo == null)
+                    continue;
+
+                // Trees are recorded with a -BLOCK_SIZE/2 offset and may stand in a neighbouring
+                // block (see MapGenerator), so place them by world position.
+                var origin = block.GlobalPosition;
+                foreach (var bd in block.BiomeInfo)
+                {
+                    if (bd.Type == BiomeDataType.GROUND)
+                        continue;
+                    var world = origin + bd.LocalCoord;
+                    int x = (int)Mathf.Floor(world.X / MapConstants.BLOCK_SIZE * s);
+                    int y = (int)Mathf.Floor(world.Z / MapConstants.BLOCK_SIZE * s);
+                    if (x >= 0 && x < w && y >= 0 && y < h)
+                        forest[x, y] = 1f;
+                }
             }
-		}
+        }
 
-		return img;
-	}
+        // Blurred masks, sampled bilinearly and thresholded, give rounded shapes instead of squares.
+        forest = BoxBlur(forest);
+        river = BoxBlur(river);
+        float range = Math.Max(maxH - minH, 0.001f);
 
-	public void Generate(MapBlock[][] map)
-	{
-		var img = CreateImage(map);
+        int mapW = map.Length * BlockPixels;
+        int mapH = map[0].Length * BlockPixels;
+        float pxPerSub = (float)BlockPixels / s;
 
-		// Create an ImageTexture and set the image
-		_texture = GetNode<Sprite2D>("MinimapTexture");
-		_texture.Texture = ImageTexture.CreateFromImage(img);
-	}
+        // Per map pixel: band index (-1 water/stone), forest flag.
+        var band = new int[mapW, mapH];
+        var isForest = new bool[mapW, mapH];
+        var flat = new Color[mapW, mapH];
+        for (int x = 0; x < mapW; x++)
+        {
+            for (int y = 0; y < mapH; y++)
+            {
+                float u = (x + 0.5f) / pxPerSub - 0.5f;
+                float v = (y + 0.5f) / pxPerSub - 0.5f;
+                var type = map[x / BlockPixels][y / BlockPixels].BlockType;
+
+                if (Sample(river, u, v) >= 0.5f)
+                {
+                    band[x, y] = -1;
+                    flat[x, y] = River;
+                    continue;
+                }
+
+                if (type != MapBlockType.PLAIN && type != MapBlockType.RIVER)
+                {
+                    band[x, y] = -1;
+                    flat[x, y] = Stone;
+                    continue;
+                }
+
+                float t = (Sample(heights, u, v) - minH) / range;
+                band[x, y] = Math.Min((int)(t * Bands), Bands - 1);
+                flat[x, y] = BandColors[band[x, y]];
+                isForest[x, y] = Sample(forest, u, v) >= 0.4f;
+            }
+        }
+
+        int imgW = mapW + 2 * Margin;
+        int imgH = mapH + 2 * Margin;
+        var data = new byte[imgW * imgH * 4];
+
+        for (int ix = 0; ix < imgW; ix++)
+        {
+            for (int iy = 0; iy < imgH; iy++)
+            {
+                int x = ix - Margin, y = iy - Margin;
+                Color color;
+                if (x < 0 || y < 0 || x >= mapW || y >= mapH)
+                {
+                    int outside = Math.Max(Math.Max(-x, x - mapW + 1), Math.Max(-y, y - mapH + 1));
+                    color = outside <= BeachPixels ? Sand : Sea;
+                }
+                else if (isForest[x, y])
+                {
+                    // Forests show the terrain's terraces too, in their own green ramp.
+                    color = ForestColors[band[x, y]];
+                    if (HigherTowardsLight(band, x, y))
+                        color = Scale(color, StepShade);
+                    // Raised crowns: the edge facing away from the light (south-east) is in shade.
+                    if (!IsForestAt(isForest, x + Lip, y + Lip, mapW, mapH))
+                        color = Scale(ForestColors[band[x, y]], ForestRimShade);
+                }
+                else
+                {
+                    color = flat[x, y];
+                    // Step lip: the terrace one step up towards the light (north-west) shades us.
+                    if (band[x, y] >= 0 && HigherTowardsLight(band, x, y))
+                        color = Scale(color, StepShade);
+                    // Forest shadow cast onto open ground.
+                    if (IsForestAt(isForest, x - Lip, y - Lip, mapW, mapH))
+                        color = Scale(color, ForestShadowOnGround);
+                }
+
+                int o = (iy * imgW + ix) * 4;
+                data[o] = (byte)(color.R * 255);
+                data[o + 1] = (byte)(color.G * 255);
+                data[o + 2] = (byte)(color.B * 255);
+                data[o + 3] = 255;
+            }
+        }
+
+        return Image.CreateFromData(imgW, imgH, false, Image.Format.Rgba8, data);
+    }
+
+    private static bool HigherTowardsLight(int[,] band, int x, int y)
+    {
+        for (int d = 1; d <= Lip; d++)
+        {
+            int nx = x - d, ny = y - d;
+            if (nx < 0 || ny < 0)
+                return false;
+            if (band[nx, ny] > band[x, y])
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsForestAt(bool[,] forest, int x, int y, int w, int h)
+    {
+        if (x < 0 || y < 0 || x >= w || y >= h)
+            return false;
+        return forest[x, y];
+    }
+
+    private static Color Scale(Color c, float k) => new(c.R * k, c.G * k, c.B * k);
+
+    /// <summary>Bilinear sample of a sub-cell grid at sub-cell coordinates (cell centres on integers).</summary>
+    private static float Sample(float[,] grid, float u, float v)
+    {
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        u = Mathf.Clamp(u, 0f, w - 1);
+        v = Mathf.Clamp(v, 0f, h - 1);
+        int x0 = (int)u, y0 = (int)v;
+        int x1 = Math.Min(x0 + 1, w - 1), y1 = Math.Min(y0 + 1, h - 1);
+        float fx = u - x0, fy = v - y0;
+        float top = Mathf.Lerp(grid[x0, y0], grid[x1, y0], fx);
+        float bottom = Mathf.Lerp(grid[x0, y1], grid[x1, y1], fx);
+        return Mathf.Lerp(top, bottom, fy);
+    }
+
+    /// <summary>3×3 box blur.</summary>
+    private static float[,] BoxBlur(float[,] grid)
+    {
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        var result = new float[w, h];
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                float sum = 0f;
+                int count = 0;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                        continue;
+                    sum += grid[nx, ny];
+                    count++;
+                }
+                result[x, y] = sum / count;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Writes the block's ground heights into its S×S sub-cells of the height grid.</summary>
+    private static void FillHeights(MapBlock block, int i, int j, float[,] heights)
+    {
+        const int s = MapConstants.BIOMEHEATMAPSCALE;
+        int count = 0;
+        float sum = 0f;
+        var filled = new bool[s, s];
+
+        if (block.BiomeInfo != null)
+        {
+            foreach (var g in block.BiomeInfo)
+            {
+                if (g.Type != BiomeDataType.GROUND)
+                    continue;
+                count++;
+                sum += g.LocalCoord.Y;
+            }
+
+            // Procedural maps store one GROUND point per sub-cell, indexed by LocalCoord.X/Z.
+            if (count == s * s)
+            {
+                foreach (var g in block.BiomeInfo)
+                {
+                    if (g.Type != BiomeDataType.GROUND)
+                        continue;
+                    int k = (int)g.LocalCoord.X, l = (int)g.LocalCoord.Z;
+                    if (k < 0 || k >= s || l < 0 || l >= s)
+                        continue;
+                    heights[i * s + k, j * s + l] = g.LocalCoord.Y;
+                    filled[k, l] = true;
+                }
+            }
+        }
+
+        // Authored maps (one centre point) or anything incomplete: use the block average.
+        float average = count > 0 ? sum / count : 0f;
+        for (int k = 0; k < s; k++)
+        for (int l = 0; l < s; l++)
+            if (!filled[k, l])
+                heights[i * s + k, j * s + l] = average;
+    }
 }

@@ -6,6 +6,8 @@ namespace tacticals.Code.Game;
 public partial class Tank : MovableTeamEntity, IPassengers
 {
     private const float MOVE_SPEED = 5f;
+
+    public override bool IsArmored => true;
     private AnimationPlayer _animPlayer;
     private SoundHandle? _sfxSound;
     private const float AWARE_RADIUS = 50f;

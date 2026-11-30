@@ -124,6 +124,10 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		// 	return;
 		// }
 
+		// The big map has the mouse: no zooming the battlefield underneath.
+		if (BattleHud.Current?.IsMapOpen == true)
+			return;
+
 		// Zoom handling (trackpad)
 		if (@event is InputEventPanGesture pg)
 		{
@@ -179,7 +183,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		// This is continuous (doesn't require mouse movement).
 		var viewport = GetViewport();
 		float width = viewport.GetVisibleRect().Size.X;
-		if (width > 0f)
+		bool mapOpen = BattleHud.Current?.IsMapOpen == true;
+		if (width > 0f && !mapOpen)
 		{
 			float edge = width * EDGE_YAW_PERCENT;
 			float mouseX = viewport.GetMousePosition().X;
@@ -239,6 +244,15 @@ public partial class PlayerInput : MultiplayerSynchronizer
 
         //		else
         //			IsSelecting = false;
+
+        // The big map has the mouse: selecting, moving and patrolling work on it (Player turns the
+        // click into a map point), the commands that need the battlefield itself don't.
+        if (mapOpen)
+        {
+            IsBoarding = IsExiting = IsBuilding = IsFiring = false;
+            IsDragging = _possibleDragging = false;
+            _IsCancelPressed = false;
+        }
 
         var move = Input.GetVector("cam_left", "cam_right", "cam_forward", "cam_backward");
 		// Rotate movement by camera yaw so WASD is relative to where the camera is looking.

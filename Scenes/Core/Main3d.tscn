@@ -12,6 +12,7 @@
 [ext_resource type="Script" uid="uid://sxttjg4q76hi" path="res://Code/Game/ProjectileManager.cs" id="10_pyiq5"]
 [ext_resource type="Script" uid="uid://3s7ca3a7facs" path="res://Code/Game/GameDebug.cs" id="11_nboip"]
 [ext_resource type="PackedScene" uid="uid://c8prepbattle01" path="res://Scenes/Menus/PrepareForBattleMenu.tscn" id="12_prep"]
+[ext_resource type="PackedScene" uid="uid://c7battlehud01" path="res://Scenes/Menus/BattleHud.tscn" id="13_hud"]
 
 [node name="Main3d" type="Node3D" unique_id=589792418]
 script = ExtResource("1_iggqh")
@@ -27,6 +28,8 @@ script = ExtResource("3_4wqfk")
 [node name="MenuBackground" parent="." unique_id=1173953879 instance=ExtResource("1_tvh7v")]
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=510637318]
+
+[node name="BattleHud" parent="CanvasLayer" instance=ExtResource("13_hud")]
 
 [node name="StartMenu" parent="CanvasLayer" unique_id=324517436 instance=ExtResource("1_hql2v")]
 
