@@ -8,6 +8,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	private bool _processEnabled;
 	private float _draggingBeginTime;
 	private bool _possibleDragging;
+	/// <summary>The left button went down on the command palette: until it is let go, it isn't a battlefield click.</summary>
+	private bool _pressOnPalette;
 	
 	private const float ZOOM_STEP = 2f;       // degrees per scroll notch
 	private const float MIN_FOV   = 5f;      // tightest zoom
@@ -81,6 +83,16 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	/// Derived state, so it is not replicated - see UpdateCommandMode.
 	/// </summary>
 	public CommandMode Mode = CommandMode.None;
+	/// <summary>
+	/// The command picked on the palette (number key or icon click) - Player arms and ends it.
+	/// It stays the mode until ended, so clicks give it without holding anything. Local only.
+	/// </summary>
+	public CommandMode ArmedMode = CommandMode.None;
+	/// <summary>
+	/// Palette slot (0-based) picked this frame by a number key or an icon click, or -1. Player
+	/// reads and resets it.
+	/// </summary>
+	public int PaletteSlotPressed = -1;
     public float CameraFov = 50f;
 	/// <summary>Camera pitch in radians, despite the name - see AdjustFov.</summary>
 	public float CameraDegX = Mathf.DegToRad(MIN_CAMERA_DEG);
@@ -225,13 +237,22 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			IsDragging = false;
 		
 //		if (!IsDragging)
-			IsSelecting = Input.IsActionPressed("select_entity");
+			// A click on the command palette is the palette's, not the battlefield's.
+			if (Input.IsActionJustPressed("select_entity"))
+				_pressOnPalette = BattleHud.Current?.IsPointerOverPalette == true;
+			IsSelecting = Input.IsActionPressed("select_entity") && !_pressOnPalette;
 			IsMoveArmy = Input.IsActionPressed("move_army");
 			IsBoarding = Input.IsActionPressed("board_entity");
 			IsExiting = Input.IsActionPressed("exit_entity");
 			IsPatrolArmy = Input.IsActionPressed("patrol_army");
 			IsBuilding = Input.IsActionPressed("build_entity");
 			IsFiring = Input.IsActionPressed("fire_entity");
+
+        for (int i = 0; i < CommandPalette.SlotCount; i++)
+        {
+            if (Input.IsActionJustPressed($"command_{i + 1}"))
+                PaletteSlotPressed = i;
+        }
 
         if (Input.IsActionJustPressed("context_menu") || Input.IsActionJustPressed("ui_cancel"))
             _IsCancelPressed = true;
@@ -266,7 +287,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
     }
 
 	/// <summary>
-	/// Resolves the held modifiers down to a single aimed command. The priority order has to match
+	/// Resolves the held modifiers down to a single aimed command; held keys win over the
+	/// palette's armed command. The priority order has to match
 	/// the dispatch in Player._Process exactly: if the two disagreed, the marker would promise one
 	/// command and the click would issue another.
 	/// </summary>
@@ -278,6 +300,10 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		else if (IsPatrolArmy) Mode = CommandMode.Patrol;
 		else if (IsBuilding) Mode = CommandMode.Build;
 		else if (IsFiring) Mode = CommandMode.Fire;
+		// The big map lets only route commands through, like the held keys above.
+		else if (ArmedMode != CommandMode.None
+			&& (BattleHud.Current?.IsMapOpen != true || CommandPalette.IsRoute(ArmedMode)))
+			Mode = ArmedMode;
 		else if (IsSelecting) Mode = CommandMode.Select;
 		else Mode = CommandMode.None;
 	}

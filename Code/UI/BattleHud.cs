@@ -13,6 +13,9 @@ using tacticals.Code.Game;
 /// vehicles in faded blue where it believes they stand.
 /// Icons of a kind that overlap are drawn as one with a count (MinimapView); on the big map they
 /// can be clicked or boxed to select, and Space / P + click give move / patrol orders (Player).
+/// At the bottom in the middle sits the command palette (CommandPalette) while units are selected:
+/// every command in its fixed slot with its number key, the armed one lit, those not every
+/// selected unit can take faded out, those without behaviour yet greyed. Player says what to show (SetCommands); a click on an icon picks it like its key.
 /// Layout, icon template and icon textures live in BattleHud.tscn / MinimapView.tscn.
 /// </summary>
 public partial class BattleHud : Control
@@ -25,6 +28,21 @@ public partial class BattleHud : Control
 	[Export] public Texture2D ArtilleryIcon;
 	/// <summary>Shown where a soldier died (ours, or an enemy we saw die / killed) for Spotting.DeadSeconds.</summary>
 	[Export] public Texture2D SkullIcon;
+	[ExportGroup("Command palette")]
+	[Export] public Texture2D MoveIcon;
+	[Export] public Texture2D PatrolIcon;
+	[Export] public Texture2D BoardIcon;
+	[Export] public Texture2D ExitIcon;
+	[Export] public Texture2D SpotIcon;
+	[Export] public Texture2D FireIcon;
+	[Export] public Texture2D LandIcon;
+	[Export] public Texture2D DeployIcon;
+	[Export] public int PaletteSlotSize = 56;
+	/// <summary>Commands that have no behaviour yet.</summary>
+	[Export] public Color DisabledColor = new(0.6f, 0.6f, 0.6f, 0.45f);
+	/// <summary>Commands not every selected unit can take: still in their slot, barely there.</summary>
+	[Export] public Color UnavailableColor = new(0.6f, 0.6f, 0.6f, 0.15f);
+	[ExportGroup("")]
 	[Export] public Color FriendlyColor = new(0.2f, 0.6f, 1f);
 	[Export] public Color EnemyColor = new(0.87f, 0.21f, 0.25f);
 	/// <summary>Our units that are selected (so they don't group with the unselected ones either).</summary>
@@ -43,6 +61,17 @@ public partial class BattleHud : Control
 	private readonly Dictionary<ulong, ulong> _deaths = new();
 	private readonly HashSet<ulong> _seenDead = new();
 	private readonly List<MinimapView.MapIcon> _icons = new();
+	private Control _palette;
+	private HBoxContainer _paletteSlots;
+	/// <summary>What the palette shows now, so it is rebuilt only when that changes.</summary>
+	private readonly HashSet<CommandMode> _paletteAvailable = new();
+	private CommandMode _paletteArmed = CommandMode.None;
+	private bool _paletteShown;
+	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed;
+
+	/// <summary>The mouse is over the command palette: a click there is not a battlefield click.</summary>
+	public bool IsPointerOverPalette => Visible && _palette.Visible
+		&& _palette.GetGlobalRect().HasPoint(GetViewport().GetMousePosition());
 
 	/// <summary>The big map is open: the mouse belongs to it, not to the battlefield.</summary>
 	public bool IsMapOpen => Visible && _bigMap.Visible;
@@ -57,7 +86,131 @@ public partial class BattleHud : Control
 		_cornerMap = GetNode<MinimapView>("MinimapArea/MinimapFrame/Margin/Minimap");
 		_bigMap = GetNode<Control>("BigMap");
 		_bigMapView = GetNode<MinimapView>("BigMap/BigMapArea/BigMapFrame/Margin/Map");
+		_palette = GetNode<Control>("CommandPalette");
+		_paletteSlots = GetNode<HBoxContainer>("CommandPalette/Slots");
+		_slotNormal = SlotStyle(new Color(0.12f, 0.12f, 0.12f, 0.85f));
+		_slotHover = SlotStyle(new Color(0.25f, 0.25f, 0.25f, 0.9f));
+		_slotArmed = SlotStyle(new Color(FriendlyColor, 0.55f));
+		_palette.Visible = false;
 	}
+
+	/// <summary>
+	/// What the command palette shows: every command in its fixed slot (CommandPalette.ORDER), those
+	/// in <paramref name="available"/> usable, <paramref name="armed"/> lit; nothing while
+	/// <paramref name="show"/> is false (no unit selected). Called by Player every frame; only
+	/// rebuilds on a change.
+	/// </summary>
+	public void SetCommands(bool show, IReadOnlySet<CommandMode> available, CommandMode armed)
+	{
+		if (show == _paletteShown && armed == _paletteArmed && _paletteAvailable.SetEquals(available))
+			return;
+
+		_paletteShown = show;
+		_paletteArmed = armed;
+		_paletteAvailable.Clear();
+		_paletteAvailable.UnionWith(available);
+
+		// Out of the box now, not at the end of the frame, or they'd still count for its size.
+		foreach (var child in _paletteSlots.GetChildren())
+		{
+			_paletteSlots.RemoveChild(child);
+			child.QueueFree();
+		}
+		if (show)
+		{
+			for (int i = 0; i < CommandPalette.ORDER.Length; i++)
+			{
+				var mode = CommandPalette.ORDER[i];
+				_paletteSlots.AddChild(CreateSlot(i, mode, mode == armed, available.Contains(mode)));
+			}
+		}
+		_palette.Visible = show;
+		// The containers settle their minimum sizes later in the frame.
+		Callable.From(FitPalette).CallDeferred();
+	}
+
+	/// <summary>Shrinks or grows the palette round its slots, back in the bottom middle.</summary>
+	private void FitPalette()
+	{
+		_palette.ResetSize();
+		_palette.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom, LayoutPresetMode.Minsize, 16);
+	}
+
+	/// <summary>One palette slot: the command's icon, its number key in the corner.</summary>
+	private Button CreateSlot(int slot, CommandMode mode, bool armed, bool available)
+	{
+		bool implemented = CommandPalette.IsImplemented(mode);
+		bool enabled = implemented && available;
+		var key = CommandPalette.HeldKey(mode);
+		// Not for these units at all, or for them but with no behaviour yet: dimmed differently.
+		var dim = available ? DisabledColor : UnavailableColor;
+		var button = new Button
+		{
+			CustomMinimumSize = new Vector2(PaletteSlotSize, PaletteSlotSize),
+			// Never takes keyboard focus: Space (move) would press it.
+			FocusMode = FocusModeEnum.None,
+			TooltipText = mode + (key != null ? $" ({slot + 1} / {key})" : $" ({slot + 1})")
+				+ (!implemented ? " - not available yet" : !available ? " - not for the selected units" : ""),
+		};
+		var normal = armed ? _slotArmed : _slotNormal;
+		button.AddThemeStyleboxOverride("normal", normal);
+		button.AddThemeStyleboxOverride("hover", armed ? _slotArmed : _slotHover);
+		button.AddThemeStyleboxOverride("pressed", _slotArmed);
+		button.AddThemeStyleboxOverride("disabled", _slotNormal);
+		button.Disabled = !enabled;
+		button.Pressed += () =>
+		{
+			if (PlayerInput.Current != null)
+				PlayerInput.Current.PaletteSlotPressed = slot;
+		};
+
+		var icon = new TextureRect
+		{
+			Texture = CommandIcon(mode),
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+			MouseFilter = MouseFilterEnum.Ignore,
+			Modulate = !enabled ? dim : armed ? SelectedColor : FriendlyColor,
+		};
+		icon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		const int pad = 8;
+		icon.OffsetLeft = icon.OffsetTop = pad;
+		icon.OffsetRight = icon.OffsetBottom = -pad;
+		button.AddChild(icon);
+
+		var number = new Label
+		{
+			Text = (slot + 1).ToString(),
+			Position = new Vector2(4, 1),
+			MouseFilter = MouseFilterEnum.Ignore,
+			Modulate = enabled ? Colors.White : dim,
+		};
+		number.AddThemeFontSizeOverride("font_size", 12);
+		number.AddThemeConstantOverride("outline_size", 4);
+		number.AddThemeColorOverride("font_outline_color", Colors.Black);
+		button.AddChild(number);
+		return button;
+	}
+
+	private static StyleBoxFlat SlotStyle(Color background)
+	{
+		var style = new StyleBoxFlat { BgColor = background };
+		style.SetCornerRadiusAll(3);
+		return style;
+	}
+
+	private Texture2D CommandIcon(CommandMode mode) => mode switch
+	{
+		CommandMode.Move => MoveIcon,
+		CommandMode.Patrol => PatrolIcon,
+		CommandMode.Board => BoardIcon,
+		CommandMode.Exit => ExitIcon,
+		CommandMode.Spot => SpotIcon,
+		CommandMode.Fire => FireIcon,
+		CommandMode.Land => LandIcon,
+		CommandMode.Deploy => DeployIcon,
+		_ => null,
+	};
 
 	/// <summary>Shows the HUD for a level built from this map (in multiplayer, the one the game server sent).</summary>
 	public void Open(MapBlock[][] map)
@@ -98,6 +251,7 @@ public partial class BattleHud : Control
 		_deaths.Clear();
 		_cornerMap.Clear();
 		_bigMapView.Clear();
+		SetCommands(false, new HashSet<CommandMode>(), CommandMode.None);
 	}
 
 	public override void _Process(double delta)

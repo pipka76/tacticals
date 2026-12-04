@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 using System;
 
@@ -67,6 +68,13 @@ public partial class Soldier : MovableTeamEntity
 		_maxPassengersCapacity = 0;
 	}
 	
+	public override void AddCommands(HashSet<CommandMode> into)
+	{
+		base.AddCommands(into);
+		into.Add(CommandMode.Board);
+		into.Add(CommandMode.Spot);
+	}
+
 	// Called when the node enters the scene tree for the first time.
 	public override void _Ready()
 	{

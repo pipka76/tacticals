@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 using System;
 using tacticals_api_server.Domain;
@@ -55,10 +56,14 @@ public partial class StartMenu : Control, IGameMenu
         _hamButton.Visible = true;
     }
 
+    /// <summary>Started with "-- --offline": the Battle button skips the login check.</summary>
+    private static bool IsOfflineTest => OS.GetCmdlineUserArgs().Contains("--offline");
+
     private void OnBattlePressed()
     {
-        // Battles are tied to the profile, so the lobby needs a login.
-        if (BattleServer.Current.CurrentProfile == null)
+        // Battles are tied to the profile, so the lobby needs a login. Testing without an API
+        // (--offline): the lobby's local Demo / Campain Demo buttons still work.
+        if (BattleServer.Current.CurrentProfile == null && !IsOfflineTest)
         {
             _loginMenu.Visible = true;
             return;

@@ -14,5 +14,9 @@ public enum CommandMode
     Board,
     Exit,
     Build,
-    Fire
+    Fire,
+    // Palette only for now: shown (greyed) where the units could take them, no behaviour yet.
+    Spot,
+    Land,
+    Deploy
 }

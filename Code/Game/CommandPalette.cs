@@ -1,0 +1,51 @@
+namespace tacticals.Code.Game;
+
+/// <summary>
+/// The order bar at the bottom of the battle screen (drawn by BattleHud, run by Player). Every
+/// command always has its own slot and number key, in the fixed order below, so a key never
+/// changes meaning; those not every selected unit can take (TeamEntity.AddCommands) are dimmed.
+/// </summary>
+public static class CommandPalette
+{
+    /// <summary>Most used first. Slot i is number key i+1.</summary>
+    public static readonly CommandMode[] ORDER =
+    {
+        CommandMode.Move,
+        CommandMode.Patrol,
+        CommandMode.Board,
+        CommandMode.Exit,
+        CommandMode.Spot,
+        CommandMode.Fire,
+        CommandMode.Land,
+        CommandMode.Deploy,
+    };
+
+    /// <summary>The number keys command_1..command_N; one per entry of ORDER.</summary>
+    public static int SlotCount => ORDER.Length;
+
+    /// <summary>Shown greyed out and can't be armed until it has behaviour.</summary>
+    public static bool IsImplemented(CommandMode mode)
+    {
+        return mode is not (CommandMode.Spot or CommandMode.Land or CommandMode.Deploy);
+    }
+
+    /// <summary>The key that gives the command while held, for the tooltip.</summary>
+    public static string HeldKey(CommandMode mode)
+    {
+        return mode switch
+        {
+            CommandMode.Move => "Space",
+            CommandMode.Patrol => "P",
+            CommandMode.Board => "B",
+            CommandMode.Exit => "X",
+            CommandMode.Fire => "F",
+            _ => null,
+        };
+    }
+
+    /// <summary>Move and Patrol collect clicks into a route and are sent when the command ends.</summary>
+    public static bool IsRoute(CommandMode mode)
+    {
+        return mode is CommandMode.Move or CommandMode.Patrol;
+    }
+}

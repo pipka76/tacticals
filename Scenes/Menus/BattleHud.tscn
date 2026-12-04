@@ -7,6 +7,14 @@
 [ext_resource type="Texture2D" uid="uid://bxxousy5jubcl" path="res://Assets/UI/Minimap/Heli.svg" id="5_heli"]
 [ext_resource type="Texture2D" uid="uid://b3ktojk6ksnhx" path="res://Assets/UI/Minimap/Artillery.svg" id="6_artillery"]
 [ext_resource type="Texture2D" uid="uid://b1exbss7k5bry" path="res://Assets/UI/Minimap/Skull.svg" id="7_skull"]
+[ext_resource type="Texture2D" uid="uid://dr2xibwwu45vb" path="res://Assets/UI/Commands/Move.svg" id="8_move"]
+[ext_resource type="Texture2D" uid="uid://t2ebn18s1ot7" path="res://Assets/UI/Commands/Patrol.svg" id="9_patrol"]
+[ext_resource type="Texture2D" uid="uid://bwmkq22y2fql6" path="res://Assets/UI/Commands/Board.svg" id="10_board"]
+[ext_resource type="Texture2D" uid="uid://btl2ta5u6ps05" path="res://Assets/UI/Commands/Exit.svg" id="11_exit"]
+[ext_resource type="Texture2D" uid="uid://bcmjc4faujauo" path="res://Assets/UI/Commands/Spot.svg" id="12_spot"]
+[ext_resource type="Texture2D" uid="uid://bq8cy7h7sx5qm" path="res://Assets/UI/Commands/Fire.svg" id="13_fire"]
+[ext_resource type="Texture2D" uid="uid://cstbjepweonpr" path="res://Assets/UI/Commands/Land.svg" id="14_land"]
+[ext_resource type="Texture2D" uid="uid://bh4cqf84o1ucq" path="res://Assets/UI/Commands/Deploy.svg" id="15_deploy"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
 content_margin_left = 3.0
@@ -34,6 +42,14 @@ TankIcon = ExtResource("4_tank")
 HeliIcon = ExtResource("5_heli")
 ArtilleryIcon = ExtResource("6_artillery")
 SkullIcon = ExtResource("7_skull")
+MoveIcon = ExtResource("8_move")
+PatrolIcon = ExtResource("9_patrol")
+BoardIcon = ExtResource("10_board")
+ExitIcon = ExtResource("11_exit")
+SpotIcon = ExtResource("12_spot")
+FireIcon = ExtResource("13_fire")
+LandIcon = ExtResource("14_land")
+DeployIcon = ExtResource("15_deploy")
 
 [node name="MinimapArea" type="AspectRatioContainer" parent="."]
 layout_mode = 1
@@ -104,3 +120,22 @@ layout_mode = 2
 mouse_filter = 0
 IconSize = 0.03
 InteractiveIcons = true
+
+[node name="CommandPalette" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_top = -16.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
+
+[node name="Slots" type="HBoxContainer" parent="CommandPalette"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 3

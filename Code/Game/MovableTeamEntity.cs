@@ -97,6 +97,12 @@ public partial class MovableTeamEntity : TeamEntity
         _clientLoopId = null;
     }
 
+    public override void AddCommands(HashSet<CommandMode> into)
+    {
+        into.Add(CommandMode.Move);
+        into.Add(CommandMode.Patrol);
+    }
+
     public override void _ExitTree()
     {
         // A despawned vehicle (or the level going away) must not leave its engine running.

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 namespace tacticals.Code.Game;
@@ -94,6 +95,11 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
     public bool IsFinished => _buildProgress >= FINISHED_AT;
 
     public bool IsComplete => _buildProgress >= 1f;
+
+    public override void AddCommands(HashSet<CommandMode> into)
+    {
+        into.Add(CommandMode.Exit);
+    }
 
     public bool IsBlueprint { get; set; }
 

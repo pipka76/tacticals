@@ -15,10 +15,13 @@ The `.csproj` has a `ProjectReference` to `../tacticals-api-server/tactical-api-
 dotnet build tacticals.csproj
 
 # Run the client (--api= overrides BattleServer's hardcoded API address, e.g. for a local test API)
-/Applications/Godot_mono\ 4.app/Contents/MacOS/Godot --path . -- --api=http://127.0.0.1:6000/
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . -- --api=http://127.0.0.1:6000/
+
+# Run the client without logging in (Battle skips the login check; use the lobby's local Demo / Campain Demo)
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . -- --offline
 
 # Run a dedicated server (headless auto-starts the ENet server; see Main3d._Ready)
-/Applications/Godot_mono\ 4.app/Contents/MacOS/Godot --path . --headless -- --port=20000 --join-timeout=600
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . --headless -- --port=20000 --join-timeout=600
 ```
 
 There is no test suite, linter, or CI. Verification is by running the game.
@@ -68,6 +71,8 @@ Entities register themselves into `EntityGroup` string groups (`ground-units`, `
 ### Player and input
 
 `PlayerInput` is a `MultiplayerSynchronizer` whose authority is set to the owning peer; it holds camera state and command flags as plain fields that get network-synced. `Player._Process` reads those flags and runs the command handlers (`HandleSelectCommand`, `HandleMoveToCommand`, `HandlePatrolCommand`, `HandleBoardCommand`, `HandleExitCommand`), which translate to `TeamEntity.Command(...)` / `EnqueueState(...)`. Input action names live in `project.godot` (`select_entity`, `move_army`, `board_entity`, …).
+
+**Command palette** (`CommandPalette`, drawn by `BattleHud`, run by `Player.UpdatePalette`): bottom-centre icons (`Assets/UI/Commands/*.svg`, from `Tools/minimap_icons.py`), shown while anything is selected: every command always in its fixed slot of `CommandPalette.ORDER` (slot i = key i+1, so a key never changes meaning), those not *every* selected unit can take faded out and their key ignored. Each unit says what it can take right now with `TeamEntity.AddCommands` (state too: e.g. artillery moves/fires only fully crewed); units offering nothing (crate) are left out of the intersection. A number key (`command_1`…`command_8`) or an icon click arms the command (`PlayerInput.ArmedMode`), which `UpdateCommandMode` uses after the held keys, so clicks give it through the usual handlers; right click/Esc, the same key or another one ends it, sending a Move/Patrol route like releasing Space/P. Spot/Land/Deploy have no behaviour yet (`CommandPalette.IsImplemented`): greyed out. `PlayerInput` polls the mouse with `Input`, so a press that starts over the palette (`BattleHud.IsPointerOverPalette`) is kept off the battlefield.
 
 ### Projectiles
 

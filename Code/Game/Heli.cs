@@ -12,6 +12,15 @@ public partial class Heli : MovableTeamEntity, IPassengers
     private AnimationPlayer _animPlayer;  
     private SoundHandle? _sfxSound;
 
+    /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
+    public override void AddCommands(HashSet<CommandMode> into)
+    {
+        base.AddCommands(into);
+        into.Add(CommandMode.Exit);
+        into.Add(CommandMode.Land);
+        into.Add(CommandMode.Deploy);
+    }
+
     public Heli()
     {
         _maxPassengersCapacity = 4;

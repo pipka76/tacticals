@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using Godot;
 
@@ -8,6 +9,13 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float MOVE_SPEED = 5f;
 
     public override bool IsArmored => true;
+
+    /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
+    public override void AddCommands(HashSet<CommandMode> into)
+    {
+        base.AddCommands(into);
+        into.Add(CommandMode.Exit);
+    }
     private AnimationPlayer _animPlayer;
     private SoundHandle? _sfxSound;
     private const float AWARE_RADIUS = 50f;

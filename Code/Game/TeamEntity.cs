@@ -313,4 +313,12 @@ public partial class TeamEntity : CharacterBody3D
 
     /// <summary>Armour rifle fire can't hurt: only a grenade is worth throwing at it (Soldier).</summary>
     public virtual bool IsArmored => false;
+
+    /// <summary>
+    /// Adds the orders this unit can take right now, for the command palette (CommandPalette):
+    /// it shows only those every selected unit has.
+    /// </summary>
+    public virtual void AddCommands(HashSet<CommandMode> into)
+    {
+    }
 }

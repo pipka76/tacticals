@@ -22,6 +22,9 @@ public partial class Player : Node3D
 	/// <summary>Waypoints collected while "move_army" is held, committed on release.</summary>
 	private readonly List<Vector3> _moveWaypoints = new List<Vector3>();
 	private CommandCursor _commandCursor;
+	/// <summary>The commands every selected unit can take; the palette dims the others.</summary>
+	private readonly HashSet<CommandMode> _paletteCommon = new HashSet<CommandMode>();
+	private readonly HashSet<CommandMode> _unitCommands = new HashSet<CommandMode>();
 	/// <summary>This frame's ground pick, shared by every command handler and the marker.</summary>
 	private bool _hasHover;
 	private Vector3 _hoverPos;
@@ -428,6 +431,10 @@ public partial class Player : Node3D
 		// Read every frame so a stray right click is not left over for the next placement.
 		bool cancel = _inputs.IsCancelPressed;
 
+		// Right click / Esc backs out of placing a structure first; only otherwise does it end the
+		// palette's armed command.
+		UpdatePalette(map, cancel && _placement == null);
+
 		// The mode says which command is being aimed; the click confirms it.
 		if (_placement != null)
 		{
@@ -463,7 +470,7 @@ public partial class Player : Node3D
         }
 
         // Show the route being laid down while the button is held (debug overlay only).
-        if (_inputs.IsMoveArmy && _moveWaypoints.Count > 0)
+        if ((_inputs.IsMoveArmy || _inputs.ArmedMode == CommandMode.Move) && _moveWaypoints.Count > 0)
 	        GameDebug.Current?.RegisterPath(_moveWaypoints.ToArray(), false);
 
 		if (_inputs.MapToggle)
@@ -486,6 +493,70 @@ public partial class Player : Node3D
 			_commandCursor?.Render(bigMap != null ? CommandMode.None : _inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
 				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
 				_inputs.Mode != CommandMode.Fire || !_hasHover || AnyGunCanFireAt(_hoverPos));
+	}
+
+	/// <summary>
+	/// Works out the command palette for the current selection - the commands all selected units
+	/// share (units that take no orders at all, such as a crate, are left out of it); every slot is
+	/// always shown, the rest dimmed - and arms or ends the command picked on it by a number key or
+	/// an icon click.
+	/// </summary>
+	private void UpdatePalette(IGameMap map, bool cancel)
+	{
+		_paletteCommon.Clear();
+		bool any = false;
+		var selected = (map != null ? map.GetEntities(_myTeam) : Enumerable.Empty<TeamEntity>())
+			.Concat(GetGarrisons().Where(g => g.IsMemberOf(_myTeam)));
+		foreach (var entity in selected)
+		{
+			if (!entity.IsSelected)
+				continue;
+			_unitCommands.Clear();
+			entity.AddCommands(_unitCommands);
+			if (_unitCommands.Count == 0)
+				continue;
+			if (any)
+				_paletteCommon.IntersectWith(_unitCommands);
+			else
+				_paletteCommon.UnionWith(_unitCommands);
+			any = true;
+		}
+
+		int slot = _inputs.PaletteSlotPressed;
+		_inputs.PaletteSlotPressed = -1;
+		var armed = _inputs.ArmedMode;
+
+		// Ended by the cancel key, or the selection no longer has the command at all.
+		if (armed != CommandMode.None && (cancel || !_paletteCommon.Contains(armed)))
+			Disarm();
+		else if (slot >= 0 && slot < CommandPalette.ORDER.Length)
+		{
+			// Slots are fixed: a key whose command these units can't take does nothing. Any other
+			// pick ends the armed command; the same one again just ends it.
+			var picked = CommandPalette.ORDER[slot];
+			if (_paletteCommon.Contains(picked) && CommandPalette.IsImplemented(picked))
+			{
+				Disarm();
+				if (picked != armed)
+					_inputs.ArmedMode = picked;
+			}
+		}
+
+		BattleHud.Current?.SetCommands(any, _paletteCommon, _inputs.ArmedMode);
+	}
+
+	/// <summary>
+	/// Ends the palette's armed command. A route collected while it was armed is sent now, as
+	/// letting go of Space / P does for the held keys.
+	/// </summary>
+	private void Disarm()
+	{
+		var mode = _inputs.ArmedMode;
+		_inputs.ArmedMode = CommandMode.None;
+		if (mode == CommandMode.Move)
+			HandleMoveMode();
+		else if (mode == CommandMode.Patrol)
+			HandlePatrolMode();
 	}
 
     private void HandlePatrolMode()

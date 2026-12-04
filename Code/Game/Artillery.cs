@@ -68,6 +68,20 @@ public partial class Artillery : MovableTeamEntity, IPassengers
 
     public bool IsFullyCrewed => _passengers.Count >= CREW_SIZE;
 
+    /// <summary>
+    /// Moves and fires only with the full crew. The crew count lives on the simulating peer: a
+    /// network client can't tell, so it offers both (the server ignores the order if short-handed).
+    /// </summary>
+    public override void AddCommands(HashSet<CommandMode> into)
+    {
+        if (IsFullyCrewed || !IsSimulated)
+        {
+            base.AddCommands(into);
+            into.Add(CommandMode.Fire);
+        }
+        into.Add(CommandMode.Exit);
+    }
+
     public override void _Ready()
     {
         _selectorObject = GetNode<Node3D>("SelectionRing");
