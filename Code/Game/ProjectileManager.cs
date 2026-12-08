@@ -17,6 +17,11 @@ public struct Projectile
 
     public Node3D? Visual;     // optional: something to see while it flies, moved with it and freed when it ends
 
+    // Network: the game server numbers each shot and sends it to the players, who fly a cosmetic
+    // copy (no hits, no damage) until the server tells them where it ended.
+    public int Id;
+    public bool Cosmetic;
+
     // Debug trail (optional)
     public Vector3[]? Trail;
     public int TrailCount;
@@ -77,13 +82,85 @@ public partial class ProjectileManager : Node3D
     private ImmediateMesh? _debugMesh;
     private Material? _debugMaterial;
 
+    private int _nextId;
+
+    // In a network battle shots are simulated on the headless game server only. It sends each one
+    // to the players (RemoteSpawn) and where it ended (RemoteEnd / RemoteExplode); they draw it.
+    private bool IsNetworkServer => Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer && Multiplayer.IsServer();
+
+    private bool DrawTrails => DebugDrawProjectiles && !IsNetworkServer;
+
     public void Spawn(Projectile p)
     {
-        if (DebugDrawProjectiles)
+        if (IsNetworkServer)
+        {
+            p.Id = ++_nextId;
+            _projs.Add(p);
+            foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+                RpcId(peer, nameof(RemoteSpawn), p.Id, p.Pos, p.Vel, p.Life, p.BlastRadius);
+            return;
+        }
+
+        AddLocal(p);
+    }
+
+    private void AddLocal(Projectile p)
+    {
+        if (DrawTrails)
             EnsureTrailInitialized(ref p);
         if (p.BlastRadius > 0f)
             p.Visual = CreateGrenadeVisual(p.Pos);
         _projs.Add(p);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    private void RemoteSpawn(int id, Vector3 pos, Vector3 vel, float life, float blastRadius)
+    {
+        AddLocal(new Projectile
+        {
+            Id = id,
+            Cosmetic = true,
+            Pos = pos,
+            Vel = vel,
+            Life = life,
+            BlastRadius = blastRadius
+        });
+    }
+
+    /// <summary>A shot (not an explosive) ended on the server: stop its copy where it did.</summary>
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    private void RemoteEnd(int id, Vector3 at)
+    {
+        EndCosmetic(id, at);
+    }
+
+    /// <summary>An explosive went off on the server. Reliable: a blast is never lost, even if its flight was.</summary>
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void RemoteExplode(int id, Vector3 at, float radius)
+    {
+        EndCosmetic(id, at);
+        SpawnExplosionEffect(at, radius);
+    }
+
+    private void EndCosmetic(int id, Vector3 at)
+    {
+        for (int i = _projs.Count - 1; i >= 0; i--)
+        {
+            if (!_projs[i].Cosmetic || _projs[i].Id != id) continue;
+            var p = _projs[i];
+            PushTrailPoint(ref p, at);
+            _projs[i] = p;
+            RemoveProjectile(i);
+            return;
+        }
+    }
+
+    /// <summary>Server: tells the players where a shot (not an explosive) ended.</summary>
+    private void NotifyEnd(in Projectile p, Vector3 at)
+    {
+        if (!IsNetworkServer || p.BlastRadius > 0f) return;
+        foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+            RpcId(peer, nameof(RemoteEnd), p.Id, at);
     }
 
     /// <summary>Placeholder look of an explosive in flight: a dark green ball.</summary>
@@ -136,9 +213,11 @@ public partial class ProjectileManager : Node3D
 
         var space = GetWorld3D().DirectSpaceState;
 
+        bool drawTrails = DrawTrails;
+
         // Keep the debug renderer visibility in sync with the toggle.
         if (_debugMeshInstance != null)
-            _debugMeshInstance.Visible = DebugDrawProjectiles;
+            _debugMeshInstance.Visible = drawTrails;
 
         for (int i = _projs.Count - 1; i >= 0; i--)
         {
@@ -146,7 +225,12 @@ public partial class ProjectileManager : Node3D
             p.Life -= dt;
             if (p.Life <= 0f)
             {
-                if (p.BlastRadius > 0f) Explode(p.Pos, p);
+                // A cosmetic copy never explodes by itself: the blast comes from the server.
+                if (!p.Cosmetic)
+                {
+                    if (p.BlastRadius > 0f) Explode(p.Pos, p);
+                    else NotifyEnd(p, p.Pos);
+                }
                 RemoveProjectile(i);
                 continue;
             }
@@ -155,8 +239,20 @@ public partial class ProjectileManager : Node3D
             p.Vel += GRAVITY * dt;
             Vector3 to   = p.Pos + p.Vel * dt;
 
-            if (DebugDrawProjectiles)
+            if (drawTrails)
                 EnsureTrailInitialized(ref p);
+
+            if (p.Cosmetic)
+            {
+                // Flies on until the server says where it ended (RemoteEnd / RemoteExplode).
+                if (drawTrails)
+                    PushTrailPoint(ref p, to);
+                p.Pos = to;
+                if (p.Visual != null)
+                    p.Visual.GlobalPosition = to;
+                _projs[i] = p;
+                continue;
+            }
 
             var q = new PhysicsRayQueryParameters3D
             {
@@ -174,7 +270,7 @@ public partial class ProjectileManager : Node3D
             var hit = space.IntersectRay(q);
             if (hit.Count > 0)
             {
-                if (DebugDrawProjectiles && hit.TryGetValue("position", out var hp))
+                if (drawTrails && hit.TryGetValue("position", out var hp))
                     PushTrailPoint(ref p, (Vector3)hp);
 
                 HandleHit(p, hit);
@@ -182,7 +278,7 @@ public partial class ProjectileManager : Node3D
                 continue;
             }
 
-            if (DebugDrawProjectiles)
+            if (drawTrails)
                 PushTrailPoint(ref p, to);
 
             p.Pos = to;
@@ -191,7 +287,7 @@ public partial class ProjectileManager : Node3D
             _projs[i] = p;
         }
 
-        if (DebugDrawProjectiles)
+        if (drawTrails)
             RebuildDebugLines();
         else
             ClearDebugLines();
@@ -293,13 +389,14 @@ public partial class ProjectileManager : Node3D
     private void HandleHit(Projectile p, Godot.Collections.Dictionary hit)
     {
         var hitPos = (Vector3)hit["position"];
-        var normal = (Vector3)hit["normal"];
 
         if (p.BlastRadius > 0f)
         {
             Explode(hitPos, p);
             return;
         }
+
+        NotifyEnd(p, hitPos);
 
         // Find root entity (same parent-walk you already use)
         if (hit.TryGetValue("collider", out var cv) && cv.AsGodotObject() is Node n)
@@ -332,7 +429,13 @@ public partial class ProjectileManager : Node3D
             }
         }
 
-        SpawnExplosionEffect(center, p.BlastRadius);
+        if (IsNetworkServer)
+        {
+            foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+                RpcId(peer, nameof(RemoteExplode), p.Id, center, p.BlastRadius);
+        }
+        else
+            SpawnExplosionEffect(center, p.BlastRadius);
     }
 
     /// <summary>Placeholder blast: a flash ball that swells and fades, and a burst of sparks.</summary>
