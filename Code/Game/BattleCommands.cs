@@ -87,6 +87,16 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(FireRpc), target);
 	}
 
+	/// <summary>The soldiers of <paramref name="units"/> stop and watch towards <paramref name="point"/>.</summary>
+	public void Spot(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector2 point)
+	{
+		var paths = PathsOf(units);
+		if (IsLocal)
+			DoSpot(team, paths, point);
+		else
+			RpcId(1, nameof(SpotRpc), paths, point);
+	}
+
 	#endregion
 
 	#region RPCs (game server)
@@ -131,6 +141,13 @@ public partial class BattleCommands : Node
 	{
 		if (TryGetSenderTeam(out var team))
 			DoFire(team, target);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void SpotRpc(string[] paths, Vector2 point)
+	{
+		if (TryGetSenderTeam(out var team))
+			DoSpot(team, paths, point);
 	}
 
 	private bool TryGetSenderTeam(out TeamMembership team)
@@ -219,6 +236,12 @@ public partial class BattleCommands : Node
 			if (entity is Artillery gun)
 				gun.FireAt(target);
 		}
+	}
+
+	private void DoSpot(TeamMembership team, string[] paths, Vector2 point)
+	{
+		foreach (var path in paths)
+			(FindOwned(team, path) as Soldier)?.SpotAt(point);
 	}
 
 	#endregion

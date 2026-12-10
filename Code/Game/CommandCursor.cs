@@ -28,6 +28,7 @@ public partial class CommandCursor : Node3D
     private static readonly Color EXIT_COLOR = new Color(1.00f, 0.70f, 0.25f);
     private static readonly Color BUILD_COLOR = new Color(1.00f, 0.90f, 0.35f);
     private static readonly Color FIRE_COLOR = new Color(1.00f, 0.30f, 0.25f);
+    private static readonly Color SPOT_COLOR = new Color(0.95f, 0.85f, 0.30f);
     private static readonly Color NO_FIRE_COLOR = new Color(0.55f, 0.55f, 0.55f);
     private static readonly Color BLOCKED_COLOR = new Color(1.00f, 0.25f, 0.20f);
     private static readonly Color SLOW_COLOR = new Color(1.00f, 0.80f, 0.30f);
@@ -78,7 +79,9 @@ public partial class CommandCursor : Node3D
                     break;
 
                 // Exit drops passengers on a spot rather than travelling to it - mark the spot.
+                // Spot is looked at, not walked to: the same cross.
                 case CommandMode.Exit:
+                case CommandMode.Spot:
                     _overlay.CrossAt(hitPos, hitNormal, radius * 0.7f, new Color(color, OUTLINE_ALPHA));
                     break;
             }
@@ -116,6 +119,7 @@ public partial class CommandCursor : Node3D
             case CommandMode.Exit: color = EXIT_COLOR; return true;
             case CommandMode.Build: color = BUILD_COLOR; return true;
             case CommandMode.Fire: color = FIRE_COLOR; return true;
+            case CommandMode.Spot: color = SPOT_COLOR; return true;
             // Plain selection is a click on a unit, not on the ground - a ground marker would only
             // be noise.
             default: color = default; return false;

@@ -15,8 +15,8 @@ public enum CommandMode
     Exit,
     Build,
     Fire,
-    // Palette only for now: shown (greyed) where the units could take them, no behaviour yet.
     Spot,
+    // Palette only for now: shown (greyed) where the units could take them, no behaviour yet.
     Land,
     Deploy
 }

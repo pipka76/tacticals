@@ -6,6 +6,7 @@ using tacticals.Code.Game;
 /// What each team knows about its enemies, for the minimap (War Thunder style). The game server
 /// (or the offline game) decides it, so a client never learns more than its team saw:
 /// - Spotted: some unit of the team has the enemy in range and line of sight; the mark follows it.
+///   A soldier on a Spot order sees much further, inside his binoculars' cone (Soldier.SpotCovers).
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
 /// - Dead: the team saw it die, or landed the killing hit (TeamEntity.LastHitBy); a skull for
@@ -227,9 +228,7 @@ public partial class Spotting : Node
 		foreach (var spotter in spotters)
 		{
 			var from = spotter.GlobalPosition;
-			float range = RangeOf(spotter);
-			float dx = spot.X - from.X, dz = spot.Y - from.Z;
-			if (dx * dx + dz * dz > range * range)
+			if (!Covers(spotter, aim))
 				continue;
 			var eye = spotter is Heli ? from : from + Vector3.Up * EyeHeight;
 			var exclude = new Godot.Collections.Array<Rid> { spotter.GetRid() };
@@ -248,6 +247,20 @@ public partial class Spotting : Node
 		_ => 60f,
 	};
 
+	/// <summary>
+	/// Whether <paramref name="point"/> is close enough for <paramref name="spotter"/> to make out:
+	/// its all-round range, or further along a soldier's binoculars (the Spot order).
+	/// </summary>
+	private static bool Covers(TeamEntity spotter, Vector3 point)
+	{
+		var from = spotter.GlobalPosition;
+		float range = RangeOf(spotter);
+		float dx = point.X - from.X, dz = point.Z - from.Z;
+		if (dx * dx + dz * dz <= range * range)
+			return true;
+		return spotter is Soldier soldier && soldier.SpotCovers(point);
+	}
+
 	private static bool IsSeenBy(List<TeamEntity> spotters, TeamEntity enemy)
 	{
 		var target = enemy.GlobalPosition;
@@ -255,9 +268,7 @@ public partial class Spotting : Node
 		foreach (var spotter in spotters)
 		{
 			var from = spotter.GlobalPosition;
-			float range = RangeOf(spotter);
-			float dx = target.X - from.X, dz = target.Z - from.Z;
-			if (dx * dx + dz * dz > range * range)
+			if (!Covers(spotter, target))
 				continue;
 
 			var eye = spotter is Heli ? from : from + Vector3.Up * EyeHeight;

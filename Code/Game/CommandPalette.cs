@@ -26,7 +26,7 @@ public static class CommandPalette
     /// <summary>Shown greyed out and can't be armed until it has behaviour.</summary>
     public static bool IsImplemented(CommandMode mode)
     {
-        return mode is not (CommandMode.Spot or CommandMode.Land or CommandMode.Deploy);
+        return mode is not (CommandMode.Land or CommandMode.Deploy);
     }
 
     /// <summary>The key that gives the command while held, for the tooltip.</summary>

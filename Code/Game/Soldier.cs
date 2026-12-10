@@ -62,6 +62,12 @@ public partial class Soldier : MovableTeamEntity
 	private const float ARM_REACH = 2.5f;
 	private Crate _armCrate;
 	private double _armT;
+	/// <summary>How far he makes out enemies through his binoculars on a Spot order, for the minimap (Spotting).</summary>
+	public const float SPOT_RANGE = 150f;
+	/// <summary>Total angle of the binoculars' view, degrees.</summary>
+	public const float SPOT_FOV = 30f;
+	/// <summary>Where he looks while spotting.</summary>
+	private Vector2 _spotAt;
 
 	public Soldier()
 	{
@@ -172,6 +178,12 @@ public partial class Soldier : MovableTeamEntity
 		{
             ResetLookout();
             Mute();
+			return;
+		}
+
+		if (IsInState(TeamEntityStates.SPOT))
+		{
+			HandleSpot(delta);
 			return;
 		}
 
@@ -430,6 +442,49 @@ public partial class Soldier : MovableTeamEntity
 		TransitionToNextState();
 	}
 
+	/// <summary>
+	/// Spot order: he stops where he is and watches towards <paramref name="point"/> through his
+	/// binoculars, holding fire, until given another order (Spotting reaches SPOT_RANGE in that cone). A direct
+	/// player order, so whatever was queued is dropped.
+	/// </summary>
+	public void SpotAt(Vector2 point)
+	{
+		if (IsInState(TeamEntityStates.TERMINATED) || IsInState(TeamEntityStates.BOARDED))
+			return;
+
+		ClearPendingStates();
+		_enemyTarget = null;
+		_spotAt = point;
+		SetNewState(TeamEntityStates.SPOT);
+		ResetLookout();
+		RotateTowards(new Vector3(point.X, 0, point.Y));
+		Mute();
+	}
+
+	/// <summary>Whether he is on a Spot order and <paramref name="point"/> is in his binoculars' cone and range.</summary>
+	public bool SpotCovers(Vector3 point)
+	{
+		if (!IsInState(TeamEntityStates.SPOT))
+			return false;
+
+		var to = new Vector2(point.X - GlobalPosition.X, point.Z - GlobalPosition.Z);
+		if (to.LengthSquared() > SPOT_RANGE * SPOT_RANGE)
+			return false;
+
+		var look = new Vector2(_spotAt.X - GlobalPosition.X, _spotAt.Y - GlobalPosition.Z);
+		if (look.LengthSquared() < 0.01f || to.LengthSquared() < 0.01f)
+			return true;
+		return look.Normalized().Dot(to.Normalized()) >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
+	}
+
+	private void HandleSpot(double delta)
+	{
+		// Pushed around by flocking: keep facing the spot. No lookout sweep - he holds the binoculars on it.
+		RotateTowards(new Vector3(_spotAt.X, 0, _spotAt.Y));
+		// He only watches: no CheckForEnemies, he holds fire whatever comes.
+		_eyeAngle = 0.0;
+	}
+
 	private void HandleBuilding(double delta)
 	{
 		var site = _buildSite;
@@ -632,6 +687,8 @@ public partial class Soldier : MovableTeamEntity
 			_moveToCoords = (Vector2)nextState.Item2;
 		if (nextState.Item1 == TeamEntityStates.BUILDING)
 			_buildSite = nextState.Item2 as BuildSite;
+		if (nextState.Item1 == TeamEntityStates.SPOT && nextState.Item2 is Vector2 spotAt)
+			_spotAt = spotAt;
 		if (nextState.Item1 == TeamEntityStates.ARMING)
 		{
 			_armCrate = nextState.Item2 as Crate;
@@ -667,9 +724,14 @@ public partial class Soldier : MovableTeamEntity
 			return;
 
 		float yaw = (float)_eyeAngle + GlobalRotation.Y;
-		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f,
-			new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), SOLDIER_FOV, AWARE_RADIUS,
-			new Godot.Collections.Array<Rid> { GetRid() });
+		var eye = GlobalPosition + Vector3.Up * 1.4f;
+		var forward = new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
+		var exclude = new Godot.Collections.Array<Rid> { GetRid() };
+		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SOLDIER_FOV, AWARE_RADIUS, exclude);
+
+		// The binoculars: from synced state, he faces the spot (eye angle 0) the whole time.
+		if (IsInState(TeamEntityStates.SPOT))
+			GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SPOT_FOV, SPOT_RANGE, exclude);
 	}
 
     private void HandleAnimation()
@@ -685,7 +747,8 @@ public partial class Soldier : MovableTeamEntity
 			Visible = false;
 		}
 
-		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING) || IsInState(TeamEntityStates.ARMING))
+		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING) || IsInState(TeamEntityStates.ARMING)
+			|| IsInState(TeamEntityStates.SPOT))
 		{
 			if (_animPlayer.CurrentAnimation != "Idle")
 				_animPlayer.Play("Idle");

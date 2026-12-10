@@ -13,5 +13,7 @@ public enum TeamEntityStates
     BOARDED,
     BUILDING,
     ARMING,
-    TERMINATED
+    TERMINATED,
+    /// <summary>Soldier watching a direction through binoculars (the Spot order); payload is the Vector2 he looks at.</summary>
+    SPOT
 }

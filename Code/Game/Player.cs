@@ -453,6 +453,7 @@ public partial class Player : Node3D
 				case CommandMode.Patrol: HandlePatrolCommand(); break;
 				case CommandMode.Build: HandleBuildCommand(); break;
 				case CommandMode.Fire: HandleFireCommand(); break;
+				case CommandMode.Spot: HandleSpotCommand(); break;
 			}
 		}
 
@@ -989,6 +990,22 @@ public partial class Player : Node3D
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
 		BattleCommands.Current.Fire(_myTeam, _hoverPos);
+	}
+
+	/// <summary>Spot mode click: the selected soldiers stop and watch the clicked spot through their binoculars.</summary>
+	private void HandleSpotCommand()
+	{
+		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
+			return;
+		if (GetParent()?.GetParent() is not IGameMap map)
+			return;
+
+		var spotters = map.GetEntities(_myTeam).Where(p => p.IsSelected && p is Soldier).ToList();
+		if (spotters.Count == 0)
+			return;
+
+		_moveToCooldown = Time.GetTicksMsec() / 1000f;
+		BattleCommands.Current.Spot(_myTeam, spotters, new Vector2(_hoverPos.X, _hoverPos.Z));
 	}
 
 	/// <summary>Whether any of my crewed guns could shell the spot under the cursor.</summary>
