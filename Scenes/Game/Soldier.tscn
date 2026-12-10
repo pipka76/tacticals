@@ -3,7 +3,6 @@
 [ext_resource type="Script" uid="uid://b2eea733iqj0f" path="res://Code/Game/Soldier.cs" id="1_quuc0"]
 [ext_resource type="PackedScene" uid="uid://nygqr22se08u" path="res://Assets/Game/SelectionRing.fbx" id="2_dmp1f"]
 [ext_resource type="Animation" uid="uid://d002hx1llosjl" path="res://Assets/Animations/Death.res" id="3_hifgf"]
-[ext_resource type="Texture2D" uid="uid://cj3vosp6bxpdy" path="res://Assets/UI/SoldierUnit.png" id="4_jyu3v"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_n3hgi"]
 properties/0/path = NodePath(".:position")
@@ -1342,9 +1341,3 @@ skin = SubResource("Skin_vcige")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3487239, 8.959461, 0.51542664)
 shape = SubResource("BoxShape3D_wb4q1")
 
-[node name="Sprite3D" type="Sprite3D" parent="." unique_id=1884964808]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 27.3219, 0)
-cast_shadow = 0
-pixel_size = 0.18
-billboard = 1
-texture = ExtResource("4_jyu3v")

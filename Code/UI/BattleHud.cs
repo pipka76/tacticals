@@ -16,6 +16,8 @@ using tacticals.Code.Game;
 /// At the bottom in the middle sits the command palette (CommandPalette) while units are selected:
 /// every command in its fixed slot with its number key, the armed one lit, those not every
 /// selected unit can take faded out, those without behaviour yet greyed. Player says what to show (SetCommands); a click on an icon picks it like its key.
+/// Over the battlefield it floats the same icons over our units, and what a crate holds over each one
+/// ours drags (OverheadIcons).
 /// Layout, icon template and icon textures live in BattleHud.tscn / MinimapView.tscn.
 /// </summary>
 public partial class BattleHud : Control
@@ -57,6 +59,7 @@ public partial class BattleHud : Control
 	private Control _bigMap;
 	private MinimapView _bigMapView;
 	private TeamMembership? _team;
+	private readonly OverheadIcons _overhead = new();
 	/// <summary>When each dead soldier was first seen dead (msec), by instance id.</summary>
 	private readonly Dictionary<ulong, ulong> _deaths = new();
 	private readonly HashSet<ulong> _seenDead = new();
@@ -249,6 +252,7 @@ public partial class BattleHud : Control
 		SetMapOpen(false);
 		_team = null;
 		_deaths.Clear();
+		_overhead.Clear();
 		_cornerMap.Clear();
 		_bigMapView.Clear();
 		SetCommands(false, new HashSet<CommandMode>(), CommandMode.None);
@@ -260,6 +264,7 @@ public partial class BattleHud : Control
 			return;
 
 		CollectIcons();
+		UpdateOverheadIcons();
 		var worldSize = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		var view = _bigMap.Visible ? _bigMapView : _cornerMap;
 		view.Draw(_icons, worldSize);
@@ -351,6 +356,35 @@ public partial class BattleHud : Control
 					gone.Add(id);
 			foreach (var id in gone)
 				_deaths.Remove(id);
+		}
+	}
+
+	/// <summary>The minimap icon floating over each of our units on the battlefield (OverheadIcons).</summary>
+	private void UpdateOverheadIcons()
+	{
+		var map = Main3d.Current.Map;
+		if (!_team.HasValue || map == null)
+		{
+			_overhead.Clear();
+			return;
+		}
+		_overhead.Update(OverheadIconsOf(_team.Value, map), FriendlyColor, SelectedColor);
+	}
+
+	/// <summary>Our units with their kind's icon, and the crates ours drag with what they hold.</summary>
+	private IEnumerable<(TeamEntity, Texture2D)> OverheadIconsOf(TeamMembership team, IGameMap map)
+	{
+		foreach (var entity in map.GetEntities(team))
+		{
+			var kind = Spotting.KindOf(entity);
+			if (kind.HasValue)
+				yield return (entity, IconFor(kind.Value));
+		}
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
+		{
+			if (node is Crate crate && crate.Dragger is { } dragger && IsInstanceValid(dragger)
+				&& dragger.IsMemberOf(team))
+				yield return (crate, OverheadIcons.CrateIcon(crate.Content));
 		}
 	}
 

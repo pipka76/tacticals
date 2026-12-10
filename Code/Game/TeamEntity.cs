@@ -104,6 +104,9 @@ public partial class TeamEntity : CharacterBody3D
         _entityStateQueue.Clear();
     }
 
+    /// <summary>Whether an order is waiting behind the current state.</summary>
+    protected bool HasPendingStates => _entityStateQueue.Count > 0;
+
     protected Tuple<TeamEntityStates, object> GetNextState()
     {
         if (_entityStateQueue.Count == 0)

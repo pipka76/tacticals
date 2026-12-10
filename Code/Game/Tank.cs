@@ -18,13 +18,31 @@ public partial class Tank : MovableTeamEntity, IPassengers
     }
     private AnimationPlayer _animPlayer;
     private SoundHandle? _sfxSound;
-    private const float AWARE_RADIUS = 50f;
     private const float AWARE_CHECK_INTERVAL = 0.2f;
     private double _awareT = 0.0;
     private TeamEntity _enemyTarget;
+    /// <summary>Reload countdown: the gun fires again once it is down to zero.</summary>
     private double _attackT = 0.0;
-    private const float ATTACK_INTERVAL = 15.0f;
 	private const float TURRET_SPEED = 40.0f; // deg per second
+
+    // Main gun: a slow, high-lobbed shell, between the soldier's grenade and the field gun.
+    // Deliberately slow and never led, so units that keep moving can get out from under it.
+    private const float SHELL_SPEED = 30f;
+    private const float SHELL_FUSE = 8f;
+    private const float SHELL_RADIUS = 7f;
+    private const int SHELL_DAMAGE = 140;
+    private const float SHELL_VISUAL_RADIUS = 0.3f;
+    /// <summary>Shells land inside a disc of this share of the distance, never less than <see cref="MIN_SCATTER"/> metres.</summary>
+    private const float SHELL_SCATTER = 0.06f;
+    private const float MIN_SCATTER = 1.5f;
+    /// <summary>Closer than this the shell would burst on the tank itself.</summary>
+    private const float MIN_RANGE = 12f;
+    private const float MAX_RANGE = 70f;
+    private const float AWARE_RADIUS = MAX_RANGE;
+    private const float RELOAD_TIME = 6f;
+    private const float AIM_TOLERANCE = 3f; // deg
+    private const float MUZZLE_AHEAD = 3f;
+    private const float MUZZLE_HEIGHT = 2f;
     
     public Tank()
     {
@@ -55,6 +73,9 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
         HandleAnimation();
 
+        if (_attackT > 0.0)
+            _attackT -= delta;
+
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
             UpdatePassengersPosition(GlobalPosition);
@@ -78,17 +99,97 @@ public partial class Tank : MovableTeamEntity, IPassengers
         HandleIdle(delta);
     }
 
+    /// <summary>
+    /// Swings the hull onto the spotted enemy and lobs a shell at it every <see cref="RELOAD_TIME"/>,
+    /// for as long as it stays in reach and in sight. A player order waiting in the queue wins.
+    /// </summary>
     private void HandleAttack(double delta)
     {
-	    // Target can disappear (freed) or be unset.
-	    if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || _enemyTarget.IsMemberOf(TeamMembership.NEUTRAL))
-	    {
-		    _enemyTarget = null;
-		    TransitionToNextState();
-		    return;
-	    }
+        // Target can disappear (freed) or be unset; an emptied tank has nobody to fire it.
+        if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED)
+            || _enemyTarget.IsMemberOf(TeamMembership.NEUTRAL) || IsMemberOf(TeamMembership.NEUTRAL) || HasPendingStates
+            || !InRange(_enemyTarget.GlobalPosition))
+        {
+            DropTarget();
+            return;
+        }
 
-	    
+        _awareT -= delta;
+        if (_awareT <= 0.0)
+        {
+            _awareT = AWARE_CHECK_INTERVAL;
+            if (!HasLineOfSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f, _enemyTarget, _enemyTarget.GlobalPosition + Vector3.Up * 1.2f))
+            {
+                DropTarget();
+                return;
+            }
+        }
+
+        var target = _enemyTarget.GlobalPosition;
+        var facing = GlobalBasis.Orthonormalized() * Vector3.Forward;
+        var current = Mathf.Atan2(-facing.X, -facing.Z);
+        var wanted = Mathf.Atan2(-(target.X - GlobalPosition.X), -(target.Z - GlobalPosition.Z));
+        var diff = Mathf.AngleDifference(current, wanted);
+
+        float step = Mathf.DegToRad(TURRET_SPEED) * (float)delta;
+        var turn = Mathf.Abs(diff) <= step ? diff : Mathf.Sign(diff) * step;
+        if (Mathf.Abs(turn) > 0f && RaycastToTerrain(out _, out var n))
+        {
+            var yaw = current + turn;
+            var dir = new Vector3(-Mathf.Sin(yaw), 0f, -Mathf.Cos(yaw));
+            // Tilt the heading into the ground plane ourselves (see Artillery.HandleAttack): left
+            // horizontal, RotateMatchPlane would swing it a little on a slope and the error would add up.
+            var nn = n.Normalized();
+            if (nn.Y > 0.01f)
+                dir.Y = -(dir.X * nn.X + dir.Z * nn.Z) / nn.Y;
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(dir.Normalized(), nn, 1f)), GlobalTransform.Origin);
+        }
+
+        if (Mathf.Abs(diff) > step + Mathf.DegToRad(AIM_TOLERANCE) || _attackT > 0.0)
+            return;
+
+        FireShell(target);
+        _attackT = RELOAD_TIME;
+    }
+
+    private void DropTarget()
+    {
+        _enemyTarget = null;
+        TransitionToNextState();
+    }
+
+    /// <summary>Whether a point is far enough not to splash the tank and near enough for the gun.</summary>
+    private bool InRange(Vector3 target)
+    {
+        float d = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z).Length();
+        return d >= MIN_RANGE && d <= MAX_RANGE;
+    }
+
+    private void FireShell(Vector3 target)
+    {
+        Main3d.Current.Audio.Play3D("metal_hit_heavy", GlobalPosition);   // placeholder until there is a cannon sound
+
+        var forward = GlobalBasis.Orthonormalized() * Vector3.Forward;
+        var muzzle = GlobalPosition + forward * MUZZLE_AHEAD + Vector3.Up * MUZZLE_HEIGHT;
+
+        var distance = new Vector2(target.X - muzzle.X, target.Z - muzzle.Z).Length();
+        var scatter = Mathf.Max(MIN_SCATTER, distance * SHELL_SCATTER);
+        var off = scatter * Mathf.Sqrt(System.Random.Shared.NextSingle());
+        var around = System.Random.Shared.NextSingle() * Mathf.Tau;
+        var landing = target + new Vector3(Mathf.Cos(around) * off, 0, Mathf.Sin(around) * off);
+
+        Main3d.Current.Projectiles.Spawn(new Projectile()
+        {
+            Shooter = this,
+            Pos = muzzle,
+            Vel = Projectile.Lob(muzzle, landing, SHELL_SPEED),
+            Mask = 0b111,
+            ShooterRid = GetRid(),
+            Life = SHELL_FUSE,
+            Damage = SHELL_DAMAGE,
+            BlastRadius = SHELL_RADIUS,
+            VisualRadius = SHELL_VISUAL_RADIUS
+        });
     }
 
     private Node3D? FindVisibleEnemy(float radius)
@@ -137,6 +238,10 @@ public partial class Tank : MovableTeamEntity, IPassengers
 				continue;
 			
 			if (entity.IsInState(TeamEntityStates.TERMINATED))
+				continue;
+
+			// Too close for the gun: the shell would burst on the tank too.
+			if (!InRange(entity.GlobalPosition))
 				continue;
 
 			// Filter enemies
@@ -244,8 +349,9 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
     private void HandleIdle(double delta)
     {
+	    // Only a manned tank looks for targets; an empty (neutral) one would take every team for an enemy.
 	    _awareT -= delta;
-	    if (_awareT <= 0.0)
+	    if (_awareT <= 0.0 && !IsMemberOf(TeamMembership.NEUTRAL))
 	    {
 		    _awareT = AWARE_CHECK_INTERVAL;
 

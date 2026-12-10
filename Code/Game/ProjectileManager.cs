@@ -16,6 +16,7 @@ public struct Projectile
     public TeamEntity Shooter; // optional: for attribution
 
     public Node3D? Visual;     // optional: something to see while it flies, moved with it and freed when it ends
+    public float VisualRadius; // size of an explosive's ball in flight; 0 = grenade size
 
     // Debug trail (optional)
     public Vector3[]? Trail;
@@ -82,16 +83,16 @@ public partial class ProjectileManager : Node3D
         if (DebugDrawProjectiles)
             EnsureTrailInitialized(ref p);
         if (p.BlastRadius > 0f)
-            p.Visual = CreateGrenadeVisual(p.Pos);
+            p.Visual = CreateGrenadeVisual(p.Pos, p.VisualRadius > 0f ? p.VisualRadius : 0.12f);
         _projs.Add(p);
     }
 
     /// <summary>Placeholder look of an explosive in flight: a dark green ball.</summary>
-    private MeshInstance3D CreateGrenadeVisual(Vector3 pos)
+    private MeshInstance3D CreateGrenadeVisual(Vector3 pos, float radius)
     {
         var visual = new MeshInstance3D
         {
-            Mesh = new SphereMesh { Radius = 0.12f, Height = 0.24f },
+            Mesh = new SphereMesh { Radius = radius, Height = radius * 2f },
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.3f, 0.15f) }
         };
         AddChild(visual);

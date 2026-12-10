@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Skull) and the
-command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire), all in the same style.
+command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire) and the
+crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades), all in the same style.
 
 Style: side view (after the old Assets/UI/*Icon.drawio.svg), flat low-poly shapes - rounded parts
 are polygons with a few segments - in plain white with one soft drop shadow. White, so Godot tints
@@ -11,7 +12,7 @@ CSS, no text, which Godot's SVG importer would not render.
 Every icon is a list of shapes on a 64x64 canvas (y grows downwards). Edit the coordinates in
 ICONS / COMMAND_ICONS and run from the repository root:
 
-    python3 Tools/minimap_icons.py            # writes Assets/UI/Minimap/*.svg and Assets/UI/Commands/*.svg
+    python3 Tools/minimap_icons.py            # writes Assets/UI/Minimap, Commands and Crates/*.svg
     python3 Tools/minimap_icons.py some/dir   # or all of them into one other folder
 
 Godot reimports the changed SVGs the next time the editor or game starts.
@@ -187,9 +188,47 @@ COMMAND_ICONS = {
     ],
 }
 
+# What a crate holds, floating over it while one of ours drags it (OverheadIcons). Named after
+# CrateContent: SMALL_TOWER -> SmallTower.
+CRATE_ICONS = {
+    # Watchtower: pointed roof, cabin posts and parapet, platform, splayed legs with a cross brace.
+    "SmallTower": [
+        [(6, 16), (32, 3), (58, 16)],
+        box(14, 16, 18, 31),
+        box(46, 16, 50, 31),
+        box(14, 23, 50, 31),
+        box(8, 31, 56, 36),
+        bar((18, 36), (10, 61), 5),
+        bar((46, 36), (54, 61), 5),
+        bar((15.4, 44), (53, 58), 3),
+        bar((48.6, 44), (11, 58), 3),
+    ],
+    # Machine gun on a tripod, muzzle to the right: stock, receiver with handle, cooling jacket,
+    # barrel tip, three tripod legs from the pivot.
+    "BrowningTurret": [
+        [(4, 20), (14, 18), (14, 30), (7, 34)],
+        box(14, 17, 36, 31),
+        box(20, 13, 28, 17),
+        with_holes(box(34, 19, 56, 29), box(38, 22, 41, 26), box(44, 22, 47, 26), box(50, 22, 53, 26)),
+        bar((54, 24), (62, 24), 3),
+        box(23, 31, 29, 40),
+        bar((26, 39), (8, 61), 4),
+        bar((26, 39), (46, 61), 4),
+        bar((26, 39), (26, 61), 4),
+    ],
+    # Hand grenade: grooved body, fuse head, lever down the side, pull ring.
+    "Grenades": [
+        with_holes(ring(30, 41, 19, 10), box(15, 35, 45, 37), box(15, 45, 45, 47)),
+        box(24, 16, 36, 24),
+        [(36, 16), (44, 18), (51, 31), (48, 33), (41, 22), (36, 21)],
+        with_holes(ring(17, 15, 7, 8), ring(17, 15, 4, 8)),
+    ],
+}
+
 GROUPS = [
     (os.path.join("Assets", "UI", "Minimap"), "Minimap", ICONS),
     (os.path.join("Assets", "UI", "Commands"), "Command", COMMAND_ICONS),
+    (os.path.join("Assets", "UI", "Crates"), "Crate content", CRATE_ICONS),
 ]
 
 
