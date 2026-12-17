@@ -15,5 +15,9 @@ public enum TeamEntityStates
     ARMING,
     TERMINATED,
     /// <summary>Soldier watching a direction through binoculars (the Spot order); payload is the Vector2 he looks at.</summary>
-    SPOT
+    SPOT,
+    /// <summary>Vehicle at the Deploy point letting out everyone beyond its crew; payload is the Vector2 point.</summary>
+    DEPLOYING,
+    /// <summary>Soldier coming down under a parachute after a heli's Deploy. Can be hit, never shoots.</summary>
+    PARACHUTE
 }

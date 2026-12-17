@@ -17,7 +17,7 @@ using tacticals_api_server.Domain;
 /// </summary>
 public partial class BattleServer : Node
 {
-	private const string ServerApiUrl = "http://172.33.1.133:6000/";
+	private const string ServerApiUrl = "http://tacticals.neurodot.eu:6000/";
 	// e.g. --api=http://127.0.0.1:6000/ to point a local client at a test API.
 	private const string API_ARG = "--api=";
 	private System.Net.Http.HttpClient _serverApi;

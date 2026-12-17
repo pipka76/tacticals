@@ -327,11 +327,17 @@ public partial class MovableTeamEntity : TeamEntity
 
     public virtual void OnBeginPatrol()
     {
+        TakePreparedPatrol();
+        SetNewState(TeamEntityStates.PATROL);
+    }
+
+    /// <summary>The checkpoints collected with AddPatrolCheckpoint become the patrol route.</summary>
+    protected void TakePreparedPatrol()
+    {
         _patrolCheckpointsIndex = 0;
         _patrolCheckpoints.Clear();
         _patrolCheckpoints.AddRange(_preparePatrolCheckpoints);
         _preparePatrolCheckpoints.Clear();
-        SetNewState(TeamEntityStates.PATROL);
     }
 
     protected Vector3? GetPatrolCheckpoint(bool next = false)

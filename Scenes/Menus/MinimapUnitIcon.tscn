@@ -27,3 +27,11 @@ theme_override_constants/outline_size = 4
 text = "2"
 horizontal_alignment = 2
 vertical_alignment = 2
+
+[node name="Badge" type="TextureRect" parent="."]
+visible = false
+texture_filter = 4
+layout_mode = 0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5

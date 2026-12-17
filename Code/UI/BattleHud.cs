@@ -13,7 +13,8 @@ using tacticals.Code.Game;
 /// vehicles in faded blue where it believes they stand.
 /// Icons of a kind that overlap are drawn as one with a count (MinimapView); on the big map they
 /// can be clicked or boxed to select, and Space / P + click give move / patrol orders (Player).
-/// At the bottom in the middle sits the command palette (CommandPalette) while units are selected:
+/// At the bottom in the middle sits the command palette (CommandPalette) while units are selected
+/// or any of our guns is manned (artillery Fire is team-wide):
 /// every command in its fixed slot with its number key, the armed one lit, those not every
 /// selected unit can take faded out, those without behaviour yet greyed. Player says what to show (SetCommands); a click on an icon picks it like its key.
 /// Over the battlefield it floats the same icons over our units, and what a crate holds over each one
@@ -30,6 +31,8 @@ public partial class BattleHud : Control
 	[Export] public Texture2D ArtilleryIcon;
 	/// <summary>Shown where a soldier died (ours, or an enemy we saw die / killed) for Spotting.DeadSeconds.</summary>
 	[Export] public Texture2D SkullIcon;
+	/// <summary>Badge beside a soldier of ours coming down under a parachute, on the maps and over him.</summary>
+	[Export] public Texture2D ParachuteIcon;
 	[ExportGroup("Command palette")]
 	[Export] public Texture2D MoveIcon;
 	[Export] public Texture2D PatrolIcon;
@@ -39,6 +42,7 @@ public partial class BattleHud : Control
 	[Export] public Texture2D FireIcon;
 	[Export] public Texture2D LandIcon;
 	[Export] public Texture2D DeployIcon;
+	[Export] public Texture2D BuildIcon;
 	[Export] public int PaletteSlotSize = 56;
 	/// <summary>Commands that have no behaviour yet.</summary>
 	[Export] public Color DisabledColor = new(0.6f, 0.6f, 0.6f, 0.45f);
@@ -212,6 +216,7 @@ public partial class BattleHud : Control
 		CommandMode.Fire => FireIcon,
 		CommandMode.Land => LandIcon,
 		CommandMode.Deploy => DeployIcon,
+		CommandMode.Build => BuildIcon,
 		_ => null,
 	};
 
@@ -340,6 +345,7 @@ public partial class BattleHud : Control
 				if (!kind.HasValue)
 					continue;
 				icon.Texture = IconFor(kind.Value);
+				icon.Badge = BadgeFor(entity);
 				icon.Entity = entity;
 				if (entity.IsSelected)
 					icon.Color = SelectedColor;
@@ -371,22 +377,25 @@ public partial class BattleHud : Control
 		_overhead.Update(OverheadIconsOf(_team.Value, map), FriendlyColor, SelectedColor);
 	}
 
-	/// <summary>Our units with their kind's icon, and the crates ours drag with what they hold.</summary>
-	private IEnumerable<(TeamEntity, Texture2D)> OverheadIconsOf(TeamMembership team, IGameMap map)
+	/// <summary>Our units with their kind's icon (and badge), and the crates ours drag with what they hold.</summary>
+	private IEnumerable<(TeamEntity, Texture2D, Texture2D)> OverheadIconsOf(TeamMembership team, IGameMap map)
 	{
 		foreach (var entity in map.GetEntities(team))
 		{
 			var kind = Spotting.KindOf(entity);
 			if (kind.HasValue)
-				yield return (entity, IconFor(kind.Value));
+				yield return (entity, IconFor(kind.Value), BadgeFor(entity));
 		}
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
 		{
 			if (node is Crate crate && crate.Dragger is { } dragger && IsInstanceValid(dragger)
 				&& dragger.IsMemberOf(team))
-				yield return (crate, OverheadIcons.CrateIcon(crate.Content));
+				yield return (crate, OverheadIcons.CrateIcon(crate.Content), null);
 		}
 	}
+
+	/// <summary>The small extra icon beside a unit's own: a parachute while a soldier comes down under one.</summary>
+	private Texture2D BadgeFor(TeamEntity entity) => entity is Soldier { IsAirborne: true } ? ParachuteIcon : null;
 
 	private Texture2D IconFor(Spotting.MarkKind kind) => kind switch
 	{

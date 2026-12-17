@@ -68,17 +68,30 @@ public partial class Artillery : MovableTeamEntity, IPassengers
 
     public bool IsFullyCrewed => _passengers.Count >= CREW_SIZE;
 
+    private bool _netManned;
+
     /// <summary>
-    /// Moves and fires only with the full crew. The crew count lives on the simulating peer: a
-    /// network client can't tell, so it offers both (the server ignores the order if short-handed).
+    /// Whether the gun has its full crew, synced by the ServerSynchronizer: the crew count lives on
+    /// the simulating peer only, so a network client reads it from here.
+    /// </summary>
+    [Export]
+    public bool NetManned
+    {
+        get => IsSimulated ? IsFullyCrewed : _netManned;
+        set => _netManned = value;
+    }
+
+    /// <summary>Full crew on it, on any peer (<see cref="IsFullyCrewed"/> is the simulating peer's own count).</summary>
+    public bool IsManned => NetManned;
+
+    /// <summary>
+    /// Moves only with the full crew. Fire is not offered here: it is a team-wide order that the
+    /// palette lights up while any of the team's guns is manned, whatever is selected (Player.UpdatePalette).
     /// </summary>
     public override void AddCommands(HashSet<CommandMode> into)
     {
-        if (IsFullyCrewed || !IsSimulated)
-        {
+        if (IsManned)
             base.AddCommands(into);
-            into.Add(CommandMode.Fire);
-        }
         into.Add(CommandMode.Exit);
     }
 

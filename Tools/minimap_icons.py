@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Skull) and the
-command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire) and the
+Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Parachute, Skull) and the
+command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire, Build) and the
 crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades), all in the same style.
 
 Style: side view (after the old Assets/UI/*Icon.drawio.svg), flat low-poly shapes - rounded parts
@@ -109,6 +109,15 @@ ICONS = {
         bar((29, 27), (39, 42), 5),
         ring(22, 44, 14, 8),
     ],
+    # Badge beside a soldier coming down under a parachute (minimap and overhead): canopy, lines
+    # meeting at the harness.
+    "Parachute": [
+        dome(4, 60, 30, 24, 6),
+        bar((7, 29), (30, 56), 4),
+        bar((32, 29), (32, 56), 4),
+        bar((57, 29), (34, 56), 4),
+        box(27, 53, 37, 61),
+    ],
     # Shown where a soldier died. Front view: cranium and jaw, eye sockets, nose, teeth gaps.
     "Skull": [
         with_holes(
@@ -185,6 +194,13 @@ COMMAND_ICONS = {
         bar((2, 32), (20, 32), 6),
         bar((44, 32), (62, 32), 6),
         ring(32, 32, 5, 6),
+    ],
+    # Soldiers unpack a crate or work on a structure. Hammer: handle up to the right, head across
+    # its end, claw curling back from the head's left end.
+    "Build": [
+        bar((8, 58), (40, 22), 7),
+        bar((22, 10), (54, 37), 12),
+        [(22, 10), (13, 14), (8, 22), (17, 18), (26, 15)],
     ],
 }
 

@@ -21,6 +21,33 @@ public partial class Heli : MovableTeamEntity, IPassengers
         into.Add(CommandMode.Deploy);
     }
 
+    /// <summary>Just the pilot: everyone else jumps on Deploy.</summary>
+    public override int CrewSize => 1;
+
+    /// <summary>How far from the Deploy point the jumpers land, at most.</summary>
+    private const float DROP_SPREAD = 5f;
+
+    /// <summary>
+    /// Flies over <paramref name="at"/> (taking off first if it is down), drops everyone but the
+    /// pilot there by parachute and hovers on. A direct order: the queue is dropped.
+    /// </summary>
+    public override void OrderDeploy(Vector2 at)
+    {
+        if (IsMemberOf(TeamMembership.NEUTRAL))
+            return;
+
+        ClearPendingStates();
+        _moveToCoords = at;
+
+        bool grounded = _aboveGround != FLIGHT_LEVEL;
+        if (grounded)
+            EnqueueState(TeamEntityStates.ONTHEWAY, at);
+        EnqueueState(TeamEntityStates.DEPLOYING, at);
+        EnqueueState(TeamEntityStates.HOVER, null);
+
+        SetNewState(grounded ? TeamEntityStates.TAKEOFF : TeamEntityStates.ONTHEWAY);
+    }
+
     public Heli()
     {
         _maxPassengersCapacity = 4;
@@ -90,6 +117,13 @@ public partial class Heli : MovableTeamEntity, IPassengers
         if (IsInState(TeamEntityStates.HOVER))
         {
             HandleHover();
+            return;
+        }
+
+        if (IsInState(TeamEntityStates.DEPLOYING))
+        {
+            UpdatePassengersPosition(GlobalPosition);
+            HandleDeploying();
             return;
         }
         
@@ -230,12 +264,38 @@ public partial class Heli : MovableTeamEntity, IPassengers
         TransitionToNextState();
     }
 
+    /// <summary>Everyone but the pilot jumps; each comes down on his own spot around the Deploy point.</summary>
+    private void HandleDeploying()
+    {
+        var jumpers = ExitPassengersButCrew();
+        float turn = GD.Randf() * Mathf.Tau;
+        for (int i = 0; i < jumpers.Count; i++)
+        {
+            float angle = turn + i * Mathf.Tau / jumpers.Count;
+            float reach = jumpers.Count == 1 ? 0f : DROP_SPREAD * (0.6f + 0.4f * GD.Randf());
+            var landAt = _moveToCoords + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * reach;
+            // Out of the door one after another, a little below and beside the cabin.
+            var from = GlobalPosition + new Vector3(Mathf.Cos(angle), -2f, Mathf.Sin(angle)) * 1.5f;
+
+            if (jumpers[i] is Soldier soldier)
+                soldier.Parachute(from, landAt);
+            else
+            {
+                jumpers[i].GlobalPosition = from;
+                jumpers[i].SetVisible(true);
+            }
+        }
+
+        TransitionToNextState(false, false);
+    }
+
     private void TransitionToNextState(bool ignoreIdle = false, bool stopSound = true)
     {
         var nextState = GetNextState();
         if (ignoreIdle && (nextState.Item1 == TeamEntityStates.IDLE))
             return;
-        if (nextState.Item1 == TeamEntityStates.ONTHEWAY || nextState.Item1 == TeamEntityStates.EXITING)
+        if (nextState.Item1 == TeamEntityStates.ONTHEWAY || nextState.Item1 == TeamEntityStates.EXITING
+            || nextState.Item1 == TeamEntityStates.DEPLOYING)
             _moveToCoords = (Vector2)nextState.Item2;
         SetNewState(nextState.Item1);
 

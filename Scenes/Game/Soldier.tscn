@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://b2eea733iqj0f" path="res://Code/Game/Soldier.cs" id="1_quuc0"]
 [ext_resource type="PackedScene" uid="uid://nygqr22se08u" path="res://Assets/Game/SelectionRing.fbx" id="2_dmp1f"]
 [ext_resource type="Animation" uid="uid://d002hx1llosjl" path="res://Assets/Animations/Death.res" id="3_hifgf"]
+[ext_resource type="PackedScene" uid="uid://cofnjkg4fy605" path="res://Assets/Game/Parashute.glb" id="4_chute"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_n3hgi"]
 properties/0/path = NodePath(".:position")
@@ -1341,3 +1342,6 @@ skin = SubResource("Skin_vcige")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3487239, 8.959461, 0.51542664)
 shape = SubResource("BoxShape3D_wb4q1")
 
+[node name="Parachute" parent="." unique_id=608928862 instance=ExtResource("4_chute")]
+transform = Transform3D(10, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0)
+visible = false

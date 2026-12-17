@@ -15,6 +15,20 @@ public partial class Tank : MovableTeamEntity, IPassengers
     {
         base.AddCommands(into);
         into.Add(CommandMode.Exit);
+        into.Add(CommandMode.Deploy);
+    }
+
+    /// <summary>It takes all three to run it: with a full tank Deploy lets nobody out.</summary>
+    public override int CrewSize => 3;
+
+    /// <summary>Drives to <paramref name="at"/> and lets out everyone beyond the crew there. A direct order: the queue is dropped.</summary>
+    public override void OrderDeploy(Vector2 at)
+    {
+        if (IsMemberOf(TeamMembership.NEUTRAL))
+            return;
+
+        MoveAlong(new[] { at });
+        EnqueueState(TeamEntityStates.DEPLOYING, at);
     }
     private AnimationPlayer _animPlayer;
     private SoundHandle? _sfxSound;
@@ -93,6 +107,13 @@ public partial class Tank : MovableTeamEntity, IPassengers
         {
             UpdatePassengersPosition(GlobalPosition);
             HandleExiting(delta);
+            return;
+        }
+
+        if (IsInState(TeamEntityStates.DEPLOYING))
+        {
+            UpdatePassengersPosition(GlobalPosition);
+            HandleDeploying();
             return;
         }
 
@@ -307,12 +328,30 @@ public partial class Tank : MovableTeamEntity, IPassengers
         TransitionToNextState();
     }
 
+    /// <summary>Everyone beyond the crew gets out in a row behind the tank.</summary>
+    private void HandleDeploying()
+    {
+        var leaving = ExitPassengersButCrew();
+        var back = (GlobalBasis.Orthonormalized() * Vector3.Back) with { Y = 0 };
+        back = back.LengthSquared() > 0.001f ? back.Normalized() : Vector3.Back;
+        var side = back.Cross(Vector3.Up);
+        for (int i = 0; i < leaving.Count; i++)
+        {
+            float across = (i - (leaving.Count - 1) / 2f) * 1.5f;
+            leaving[i].GlobalPosition = GlobalPosition + back * 5f + side * across;
+            leaving[i].SetVisible(true);
+        }
+
+        TransitionToNextState();
+    }
+
     private void TransitionToNextState(bool ignoreIdle = false, bool stopSound = true)
     {
         var nextState = GetNextState();
         if (ignoreIdle && (nextState.Item1 == TeamEntityStates.IDLE))
             return;
-        if (nextState.Item1 == TeamEntityStates.ONTHEWAY || nextState.Item1 == TeamEntityStates.EXITING)
+        if (nextState.Item1 == TeamEntityStates.ONTHEWAY || nextState.Item1 == TeamEntityStates.EXITING
+            || nextState.Item1 == TeamEntityStates.DEPLOYING)
             _moveToCoords = (Vector2)nextState.Item2;
         SetNewState(nextState.Item1);
 

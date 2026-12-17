@@ -97,6 +97,16 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(SpotRpc), paths, point);
 	}
 
+	/// <summary>The vehicles of <paramref name="units"/> go to <paramref name="point"/> and let out everyone beyond their crew.</summary>
+	public void Deploy(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector2 point)
+	{
+		var paths = PathsOf(units);
+		if (IsLocal)
+			DoDeploy(team, paths, point);
+		else
+			RpcId(1, nameof(DeployRpc), paths, point);
+	}
+
 	#endregion
 
 	#region RPCs (game server)
@@ -148,6 +158,13 @@ public partial class BattleCommands : Node
 	{
 		if (TryGetSenderTeam(out var team))
 			DoSpot(team, paths, point);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void DeployRpc(string[] paths, Vector2 point)
+	{
+		if (TryGetSenderTeam(out var team))
+			DoDeploy(team, paths, point);
 	}
 
 	private bool TryGetSenderTeam(out TeamMembership team)
@@ -207,6 +224,9 @@ public partial class BattleCommands : Node
 			var unit = FindOwned(team, path);
 			if (unit == null || unit == target)
 				continue;
+			// Still under his parachute (and right after the jump still next to the heli).
+			if (unit is Soldier { IsAirborne: true })
+				continue;
 			if ((unit.GlobalPosition - target.GlobalPosition).Length() > carrier.BoardReach)
 				continue;
 
@@ -242,6 +262,12 @@ public partial class BattleCommands : Node
 	{
 		foreach (var path in paths)
 			(FindOwned(team, path) as Soldier)?.SpotAt(point);
+	}
+
+	private void DoDeploy(TeamMembership team, string[] paths, Vector2 point)
+	{
+		foreach (var path in paths)
+			FindOwned(team, path)?.OrderDeploy(point);
 	}
 
 	#endregion

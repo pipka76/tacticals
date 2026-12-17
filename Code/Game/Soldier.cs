@@ -68,6 +68,16 @@ public partial class Soldier : MovableTeamEntity
 	public const float SPOT_FOV = 30f;
 	/// <summary>Where he looks while spotting.</summary>
 	private Vector2 _spotAt;
+	/// <summary>How fast he comes down under the parachute, m/s: ~16 s from a heli at 100 m.</summary>
+	public const float PARACHUTE_FALL_SPEED = 6f;
+	/// <summary>How fast he steers sideways towards his landing spot, m/s.</summary>
+	private const float PARACHUTE_DRIFT_SPEED = 2f;
+	/// <summary>Where he comes down.</summary>
+	private Vector2 _landAt;
+	/// <summary>The canopy on his back (Assets/Game/Parashute.glb), shown only while he comes down.</summary>
+	private Node3D _parachute;
+	/// <summary>Uniform blue of the model, for the blue team's parachute (whose own colour is a neutral grey).</summary>
+	private static readonly Color BlueTeamColor = new(0.093f, 0.18f, 0.397f);
 
 	public Soldier()
 	{
@@ -79,6 +89,7 @@ public partial class Soldier : MovableTeamEntity
 		base.AddCommands(into);
 		into.Add(CommandMode.Board);
 		into.Add(CommandMode.Spot);
+		into.Add(CommandMode.Build);
 	}
 
 	// Called when the node enters the scene tree for the first time.
@@ -91,6 +102,7 @@ public partial class Soldier : MovableTeamEntity
 		_selectorObject = GetNode<Node3D>("SelectionRing");
 		_synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
 		_animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
+		_parachute = GetNodeOrNull<Node3D>("Parachute");
 		//_synchronizer.SetVisibilityFor();
 		AddChild(_rayCast);
 		AddToGroup(EntityGroup.GROUND_UNIT);
@@ -98,7 +110,7 @@ public partial class Soldier : MovableTeamEntity
 		ApplyTeamColor();
 	}
 
-	/// <summary>Blue is the model's own colour; the other teams get their uniform tinted.</summary>
+	/// <summary>Blue is the model's own colour; the other teams get their uniform tinted. The parachute always is.</summary>
 	protected override void ApplyTeamColor()
 	{
 		Color color;
@@ -106,7 +118,9 @@ public partial class Soldier : MovableTeamEntity
 		{
 			case TeamMembership.RED: color = Colors.Red; break;
 			case TeamMembership.GREEN: color = Colors.Green; break;
-			default: return;
+			default:
+				TintParachute(BlueTeamColor);
+				return;
 		}
 
 		var mesh = GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh");
@@ -116,6 +130,29 @@ public partial class Soldier : MovableTeamEntity
 			var unique = (StandardMaterial3D)mat.Duplicate();
 			unique.AlbedoColor = color;
 			mesh.SetSurfaceOverrideMaterial(2, unique);
+		}
+		TintParachute(color);
+	}
+
+	/// <summary>Colours the parachute's TeamColour surface (a copy of its material, per soldier).</summary>
+	private void TintParachute(Color color)
+	{
+		var node = GetNodeOrNull<Node>("Parachute");
+		if (node == null)
+			return;
+
+		foreach (var child in node.FindChildren("*", nameof(MeshInstance3D), true, false))
+		{
+			if (child is not MeshInstance3D mesh || mesh.Mesh == null)
+				continue;
+			for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
+			{
+				if (mesh.Mesh.SurfaceGetMaterial(i) is not StandardMaterial3D mat || mat.ResourceName != "TeamColour")
+					continue;
+				var unique = (StandardMaterial3D)mat.Duplicate();
+				unique.AlbedoColor = color;
+				mesh.SetSurfaceOverrideMaterial(i, unique);
+			}
 		}
 	}
 
@@ -137,6 +174,12 @@ public partial class Soldier : MovableTeamEntity
         if (_damageTaken > 0)
 		{
 			SetNewState(TeamEntityStates.TERMINATED);
+			return;
+		}
+
+		if (IsInState(TeamEntityStates.PARACHUTE))
+		{
+			HandleParachute(delta);
 			return;
 		}
 
@@ -452,6 +495,14 @@ public partial class Soldier : MovableTeamEntity
 		if (IsInState(TeamEntityStates.TERMINATED) || IsInState(TeamEntityStates.BOARDED))
 			return;
 
+		// In the air: for after landing, replacing whatever order waits there.
+		if (IsAirborne)
+		{
+			ClearPendingStates();
+			EnqueueState(TeamEntityStates.SPOT, point);
+			return;
+		}
+
 		ClearPendingStates();
 		_enemyTarget = null;
 		_spotAt = point;
@@ -461,7 +512,79 @@ public partial class Soldier : MovableTeamEntity
 		Mute();
 	}
 
-	/// <summary>Whether he is on a Spot order and <paramref name="point"/> is in his binoculars' cone and range.</summary>
+	/// <summary>Coming down under a parachute: orders wait in his queue until he lands.</summary>
+	public bool IsAirborne => IsInState(TeamEntityStates.PARACHUTE);
+
+	/// <summary>
+	/// Jumped from a heli (its Deploy): starts at <paramref name="from"/> and comes down on
+	/// <paramref name="landAt"/>. On the way he can be hit and never shoots.
+	/// </summary>
+	public void Parachute(Vector3 from, Vector2 landAt)
+	{
+		ClearPendingStates();
+		_enemyTarget = null;
+		ResetLookout();
+		Mute();
+		GlobalPosition = from;
+		_landAt = landAt;
+		RotateTowards(new Vector3(landAt.X, 0, landAt.Y));
+		SetNewState(TeamEntityStates.PARACHUTE);
+		SetVisible(true);
+	}
+
+	private void HandleParachute(double delta)
+	{
+		var flat = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+		var toLand = _landAt - flat;
+		float drift = PARACHUTE_DRIFT_SPEED * (float)delta;
+		flat = toLand.Length() > drift ? flat + toLand.Normalized() * drift : _landAt;
+		float y = GlobalPosition.Y - PARACHUTE_FALL_SPEED * (float)delta;
+
+		if (RaycastToTerrain(out var gnd, out _) && y <= gnd.Y)
+		{
+			// Down: whatever he was ordered on the way is waiting in the queue.
+			GlobalPosition = new Vector3(flat.X, gnd.Y, flat.Y);
+			TransitionToNextState();
+			return;
+		}
+
+		GlobalPosition = new Vector3(flat.X, y, flat.Y);
+	}
+
+	/// <summary>In the air a route goes into the queue for after landing, replacing whatever order waits there.</summary>
+	public override void MoveAlong(IReadOnlyList<Vector2> waypoints)
+	{
+		if (!IsAirborne)
+		{
+			base.MoveAlong(waypoints);
+			return;
+		}
+		if (_teamMembership == TeamMembership.NEUTRAL || waypoints == null || waypoints.Count == 0)
+			return;
+
+		ClearPendingStates();
+		foreach (var waypoint in waypoints)
+			EnqueueState(TeamEntityStates.ONTHEWAY, waypoint);
+	}
+
+	/// <summary>In the air the patrol waits for the landing, replacing whatever order waits there.</summary>
+	public override void OnBeginPatrol()
+	{
+		if (!IsAirborne)
+		{
+			base.OnBeginPatrol();
+			return;
+		}
+
+		TakePreparedPatrol();
+		ClearPendingStates();
+		EnqueueState(TeamEntityStates.PATROL);
+	}
+
+	/// <summary>
+	/// Whether he is on a Spot order and <paramref name="point"/> is in his binoculars' cone and range.
+	/// The cone follows his eyes, so it sweeps with the lookout.
+	/// </summary>
 	public bool SpotCovers(Vector3 point)
 	{
 		if (!IsInState(TeamEntityStates.SPOT))
@@ -471,18 +594,20 @@ public partial class Soldier : MovableTeamEntity
 		if (to.LengthSquared() > SPOT_RANGE * SPOT_RANGE)
 			return false;
 
-		var look = new Vector2(_spotAt.X - GlobalPosition.X, _spotAt.Y - GlobalPosition.Z);
-		if (look.LengthSquared() < 0.01f || to.LengthSquared() < 0.01f)
+		if (to.LengthSquared() < 0.01f)
 			return true;
-		return look.Normalized().Dot(to.Normalized()) >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
+		// Same forward as RotateTowards / IsInFieldOfView: yaw 0 faces -Z.
+		float yaw = (float)_eyeAngle + GlobalRotation.Y;
+		var look = new Vector2(-Mathf.Sin(yaw), -Mathf.Cos(yaw));
+		return look.Dot(to.Normalized()) >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
 	}
 
 	private void HandleSpot(double delta)
 	{
-		// Pushed around by flocking: keep facing the spot. No lookout sweep - he holds the binoculars on it.
+		// Pushed around by flocking: keep facing the spot, and look around it as in idle.
 		RotateTowards(new Vector3(_spotAt.X, 0, _spotAt.Y));
+		HandleLookout(delta);
 		// He only watches: no CheckForEnemies, he holds fire whatever comes.
-		_eyeAngle = 0.0;
 	}
 
 	private void HandleBuilding(double delta)
@@ -729,7 +854,7 @@ public partial class Soldier : MovableTeamEntity
 		var exclude = new Godot.Collections.Array<Rid> { GetRid() };
 		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SOLDIER_FOV, AWARE_RADIUS, exclude);
 
-		// The binoculars: from synced state, he faces the spot (eye angle 0) the whole time.
+		// The binoculars: from synced state (NetState, rotation, NetEyeAngle), along his eyes.
 		if (IsInState(TeamEntityStates.SPOT))
 			GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SPOT_FOV, SPOT_RANGE, exclude);
 	}
@@ -746,6 +871,12 @@ public partial class Soldier : MovableTeamEntity
 		{
 			Visible = false;
 		}
+
+		// The canopy only while he comes down; from synced state, so every peer shows it.
+		if (_parachute != null)
+			_parachute.Visible = IsInState(TeamEntityStates.PARACHUTE);
+		if (IsInState(TeamEntityStates.PARACHUTE) && _animPlayer.CurrentAnimation != "Idle")
+			_animPlayer.Play("Idle");
 
 		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING) || IsInState(TeamEntityStates.ARMING)
 			|| IsInState(TeamEntityStates.SPOT))

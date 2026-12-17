@@ -28,6 +28,8 @@ public partial class MinimapView : TextureRect
 		public TeamEntity Entity;
 		/// <summary>Spotting mark id for an enemy mark; null otherwise.</summary>
 		public string MarkId;
+		/// <summary>A small extra icon at the top-left (a soldier's parachute); null for none.</summary>
+		public Texture2D Badge;
 	}
 
 	/// <summary>One drawn icon: one or more MapIcons of a kind, close enough here to share it.</summary>
@@ -191,6 +193,17 @@ public partial class MinimapView : TextureRect
 			icon.Visible = true;
 			group.Rect = new Rect2(icon.Position, size);
 
+			// Same badge for the whole group: grouping keeps icons with different badges apart.
+			var badge = icon.GetNode<TextureRect>("Badge");
+			badge.Visible = first.Badge != null;
+			if (badge.Visible)
+			{
+				badge.Texture = first.Badge;
+				badge.SelfModulate = new Color(first.Color, alpha);
+				badge.Size = size * 0.6f;
+				badge.Position = new Vector2(-size.X * 0.45f, -size.Y * 0.35f);
+			}
+
 			var count = icon.GetNode<Label>("Count");
 			count.Visible = group.Members.Count > 1;
 			if (count.Visible)
@@ -207,8 +220,8 @@ public partial class MinimapView : TextureRect
 	}
 
 	/// <summary>
-	/// Greedy clustering: each icon joins the first group of its kind (same texture and colour,
-	/// and both fully shown or both faded) whose centre is within <paramref name="distance"/>
+	/// Greedy clustering: each icon joins the first group of its kind (same texture, colour and
+	/// badge, and both fully shown or both faded) whose centre is within <paramref name="distance"/>
 	/// pixels, which then moves to its members' average.
 	/// </summary>
 	private void Group(IReadOnlyList<MapIcon> icons, float distance)
@@ -223,7 +236,7 @@ public partial class MinimapView : TextureRect
 			foreach (var group in _drawn)
 			{
 				var first = group.Members[0];
-				if (first.Texture == item.Texture && first.Color == item.Color
+				if (first.Texture == item.Texture && first.Color == item.Color && first.Badge == item.Badge
 					&& Mathf.Abs(first.Alpha - item.Alpha) < 0.3f
 					&& group.Local.DistanceTo(local) <= distance)
 				{

@@ -164,6 +164,34 @@ public partial class TeamEntity : CharacterBody3D
         return result;
     }
 
+    /// <summary>
+    /// How many have to stay in for the vehicle to work (the first ones who got in). Deploy lets
+    /// out only those beyond them, so the vehicle stays manned and keeps its team.
+    /// </summary>
+    public virtual int CrewSize => 0;
+
+    /// <summary>Lets out everyone beyond the first <see cref="CrewSize"/> passengers; the vehicle keeps its team.</summary>
+    protected IReadOnlyList<TeamEntity> ExitPassengersButCrew()
+    {
+        var result = new List<TeamEntity>();
+        int crew = Math.Max(CrewSize, 0);
+        if (_passengers.Count <= crew)
+            return result;
+
+        result.AddRange(_passengers.GetRange(crew, _passengers.Count - crew));
+        _passengers.RemoveRange(crew, _passengers.Count - crew);
+
+        foreach (var e in result)
+            e.SetNewState(TeamEntityStates.IDLE);
+
+        return result;
+    }
+
+    /// <summary>Deploy order: go to <paramref name="at"/> and let out everyone not needed to run the vehicle there.</summary>
+    public virtual void OrderDeploy(Vector2 at)
+    {
+    }
+
     public void UpdatePassengersPosition(Vector3 pos)
     {
         foreach (var p in _passengers)

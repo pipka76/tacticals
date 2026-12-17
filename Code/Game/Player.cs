@@ -445,16 +445,23 @@ public partial class Player : Node3D
 		else if (_inputs.IsSelecting)
 		{
 			// PlayerInput lets only move, patrol and select through while the big map is open.
+			bool issued = false;
 			switch (_inputs.Mode)
 			{
 				case CommandMode.Move: HandleMoveToCommand(); break;
-				case CommandMode.Board: HandleBoardCommand(); break;
-				case CommandMode.Exit: HandleExitCommand(); break;
+				case CommandMode.Board: issued = HandleBoardCommand(); break;
+				case CommandMode.Exit: issued = HandleExitCommand(); break;
 				case CommandMode.Patrol: HandlePatrolCommand(); break;
 				case CommandMode.Build: HandleBuildCommand(); break;
-				case CommandMode.Fire: HandleFireCommand(); break;
-				case CommandMode.Spot: HandleSpotCommand(); break;
+				case CommandMode.Fire: issued = HandleFireCommand(); break;
+				case CommandMode.Spot: issued = HandleSpotCommand(); break;
+				case CommandMode.Deploy: issued = HandleDeployCommand(); break;
 			}
+
+			// A one-click command from the palette is done once its click gave the order: the button
+			// pops back up. Move and Patrol collect clicks and go out when the button is let go.
+			if (issued && _inputs.ArmedMode == _inputs.Mode && !CommandPalette.IsRoute(_inputs.Mode))
+				Disarm();
 		}
 
 		// Plain clicks and drag boxes; looks at press and release itself, so it runs every frame.
@@ -523,6 +530,13 @@ public partial class Player : Node3D
 			any = true;
 		}
 
+		// Artillery fire is a team-wide order: offered while any of our guns is manned, whatever
+		// is selected (or nothing), and the palette shows for it even with no selection.
+		bool canFire = map != null && map.GetEntities(_myTeam).Any(e => e is Artillery { IsManned: true }
+			&& !e.IsInState(TeamEntityStates.TERMINATED));
+		if (canFire)
+			_paletteCommon.Add(CommandMode.Fire);
+
 		int slot = _inputs.PaletteSlotPressed;
 		_inputs.PaletteSlotPressed = -1;
 		var armed = _inputs.ArmedMode;
@@ -543,7 +557,7 @@ public partial class Player : Node3D
 			}
 		}
 
-		BattleHud.Current?.SetCommands(any, _paletteCommon, _inputs.ArmedMode);
+		BattleHud.Current?.SetCommands(any || canFire, _paletteCommon, _inputs.ArmedMode);
 	}
 
 	/// <summary>
@@ -961,13 +975,13 @@ public partial class Player : Node3D
 		return GetTree().GetNodesInGroup(EntityGroup.GARRISONS).OfType<TeamEntity>();
 	}
 
-	private void HandleBoardCommand()
+	private bool HandleBoardCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) > CLICK_COOLDOWN)
 		{
 			var interactWith = MouseRaycastToTeamEntity();
 			if (interactWith == null)
-				return;
+				return false;
 			if (interactWith is IPassengers)
 			{
 				_moveToCooldown = Time.GetTicksMsec() / 1000f;
@@ -979,33 +993,54 @@ public partial class Player : Node3D
 				// Hooking up a crate leaves them on foot, likely to be ordered on straight away.
 				if (interactWith is not Crate)
 					DeselectAllEntities();
+				return true;
 			}
 		}
+		return false;
 	}
 	/// <summary>Fire mode click: every fully crewed gun of mine in range shells the clicked spot, selected or not.</summary>
-	private void HandleFireCommand()
+	private bool HandleFireCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
-			return;
+			return false;
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
 		BattleCommands.Current.Fire(_myTeam, _hoverPos);
+		return true;
 	}
 
 	/// <summary>Spot mode click: the selected soldiers stop and watch the clicked spot through their binoculars.</summary>
-	private void HandleSpotCommand()
+	private bool HandleSpotCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
-			return;
+			return false;
 		if (GetParent()?.GetParent() is not IGameMap map)
-			return;
+			return false;
 
 		var spotters = map.GetEntities(_myTeam).Where(p => p.IsSelected && p is Soldier).ToList();
 		if (spotters.Count == 0)
-			return;
+			return false;
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
 		BattleCommands.Current.Spot(_myTeam, spotters, new Vector2(_hoverPos.X, _hoverPos.Z));
+		return true;
+	}
+
+	/// <summary>Deploy mode click: the selected vehicles go there and let out everyone beyond their crew (a heli by parachute).</summary>
+	private bool HandleDeployCommand()
+	{
+		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
+			return false;
+		if (GetParent()?.GetParent() is not IGameMap map)
+			return false;
+
+		var carriers = map.GetEntities(_myTeam).Where(p => p.IsSelected && p is IPassengers).ToList();
+		if (carriers.Count == 0)
+			return false;
+
+		_moveToCooldown = Time.GetTicksMsec() / 1000f;
+		BattleCommands.Current.Deploy(_myTeam, carriers, new Vector2(_hoverPos.X, _hoverPos.Z));
+		return true;
 	}
 
 	/// <summary>Whether any of my crewed guns could shell the spot under the cursor.</summary>
@@ -1015,13 +1050,13 @@ public partial class Player : Node3D
 			return false;
 		foreach (var entity in map.GetEntities(_myTeam))
 		{
-			if (entity is Artillery gun && gun.IsFullyCrewed && gun.InRange(target))
+			if (entity is Artillery gun && gun.IsManned && gun.InRange(target))
 				return true;
 		}
 		return false;
 	}
 
-	private void HandleExitCommand()
+	private bool HandleExitCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) > CLICK_COOLDOWN)
 		{
@@ -1034,8 +1069,10 @@ public partial class Player : Node3D
 					.Where(e => e.IsSelected && e.IsMemberOf(_myTeam) && e is IPassengers)
 					.ToList();
 				BattleCommands.Current.Exit(_myTeam, exiting, new Vector2(whereTo.X, whereTo.Z));
+				return true;
 			}
 		}
+		return false;
 	}
 
 	/// <summary>

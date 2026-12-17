@@ -15,6 +15,8 @@ public class OverheadIcons
 	private const float PIXEL_SIZE = 0.03f;
 	/// <summary>Gap between the top of the unit's model and the icon's centre, in metres.</summary>
 	private const float CLEARANCE = 1.6f;
+	/// <summary>Size of a badge (a parachute) beside the icon, as a share of the icon.</summary>
+	private const float BADGE_SCALE = 0.6f;
 
 	private struct Badge
 	{
@@ -22,6 +24,8 @@ public class OverheadIcons
 		public Sprite3D Sprite;
 		/// <summary>Icon height above the unit's origin, measured once from its model.</summary>
 		public float Height;
+		/// <summary>The badge beside the icon, made the first time the unit has one.</summary>
+		public Sprite3D BadgeSprite;
 	}
 
 	private readonly Dictionary<ulong, Badge> _badges = new();
@@ -29,10 +33,11 @@ public class OverheadIcons
 	private readonly List<ulong> _gone = new();
 
 	/// <summary>Places and tints this frame's icons; anything not listed has its icon hidden.</summary>
-	public void Update(IEnumerable<(TeamEntity unit, Texture2D icon)> units, Color friendly, Color selected)
+	public void Update(IEnumerable<(TeamEntity unit, Texture2D icon, Texture2D badge)> units, Color friendly, Color selected)
 	{
 		_seen.Clear();
-		foreach (var (unit, texture) in units)
+		var camera = Main3d.Current?.GetViewport()?.GetCamera3D();
+		foreach (var (unit, texture, badgeTexture) in units)
 		{
 			if (texture == null || unit.IsInState(TeamEntityStates.TERMINATED) || !unit.IsVisibleInTree())
 				continue;
@@ -42,10 +47,34 @@ public class OverheadIcons
 				_badges[id] = badge = Create(unit, texture);
 			_seen.Add(id);
 
+			var color = unit.IsSelected ? selected : friendly;
 			badge.Sprite.Texture = texture;
-			badge.Sprite.Modulate = unit.IsSelected ? selected : friendly;
+			badge.Sprite.Modulate = color;
 			badge.Sprite.GlobalPosition = unit.GlobalPosition + Vector3.Up * badge.Height;
 			badge.Sprite.Visible = true;
+
+			if (badgeTexture != null && badge.BadgeSprite == null)
+			{
+				badge.BadgeSprite = CreateSprite(unit, badgeTexture, "OverheadBadge");
+				badge.BadgeSprite.PixelSize = PIXEL_SIZE * BADGE_SCALE;
+				_badges[id] = badge;
+			}
+			if (badge.BadgeSprite != null && GodotObject.IsInstanceValid(badge.BadgeSprite))
+			{
+				badge.BadgeSprite.Visible = badgeTexture != null;
+				if (badgeTexture != null)
+				{
+					// To the left of the icon as seen from the camera, its top level with the icon's.
+					float iconWidth = texture.GetWidth() * PIXEL_SIZE;
+					float badgeWidth = badgeTexture.GetWidth() * PIXEL_SIZE * BADGE_SCALE;
+					var left = camera != null ? -camera.GlobalBasis.X : Vector3.Left;
+					badge.BadgeSprite.Texture = badgeTexture;
+					badge.BadgeSprite.Modulate = color;
+					badge.BadgeSprite.GlobalPosition = badge.Sprite.GlobalPosition
+						+ left * (iconWidth + badgeWidth) * 0.5f
+						+ Vector3.Up * (iconWidth - badgeWidth) * 0.5f;
+				}
+			}
 		}
 
 		_gone.Clear();
@@ -56,12 +85,15 @@ public class OverheadIcons
 			if (!GodotObject.IsInstanceValid(badge.Unit) || !GodotObject.IsInstanceValid(badge.Sprite))
 				_gone.Add(id);
 			else
+			{
 				badge.Sprite.Visible = false;
+				if (badge.BadgeSprite != null && GodotObject.IsInstanceValid(badge.BadgeSprite))
+					badge.BadgeSprite.Visible = false;
+			}
 		}
 		foreach (var id in _gone)
 		{
-			if (GodotObject.IsInstanceValid(_badges[id].Sprite))
-				_badges[id].Sprite.QueueFree();
+			Free(_badges[id]);
 			_badges.Remove(id);
 		}
 	}
@@ -86,16 +118,29 @@ public class OverheadIcons
 	public void Clear()
 	{
 		foreach (var badge in _badges.Values)
-			if (GodotObject.IsInstanceValid(badge.Sprite))
-				badge.Sprite.QueueFree();
+			Free(badge);
 		_badges.Clear();
+	}
+
+	private static void Free(Badge badge)
+	{
+		if (GodotObject.IsInstanceValid(badge.Sprite))
+			badge.Sprite.QueueFree();
+		if (badge.BadgeSprite != null && GodotObject.IsInstanceValid(badge.BadgeSprite))
+			badge.BadgeSprite.QueueFree();
 	}
 
 	private static Badge Create(TeamEntity unit, Texture2D texture)
 	{
+		var sprite = CreateSprite(unit, texture, "OverheadIcon");
+		return new Badge { Unit = unit, Sprite = sprite, Height = ModelTop(unit) + CLEARANCE };
+	}
+
+	private static Sprite3D CreateSprite(TeamEntity unit, Texture2D texture, string name)
+	{
 		var sprite = new Sprite3D
 		{
-			Name = "OverheadIcon",
+			Name = name,
 			Texture = texture,
 			PixelSize = PIXEL_SIZE,
 			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
@@ -105,10 +150,10 @@ public class OverheadIcons
 			TopLevel = true,
 		};
 		unit.AddChild(sprite);
-		return new Badge { Unit = unit, Sprite = sprite, Height = ModelTop(unit) + CLEARANCE };
+		return sprite;
 	}
 
-	/// <summary>How far the unit's meshes reach above its origin, in world metres.</summary>
+	/// <summary>How far the unit's visible meshes reach above its origin, in world metres.</summary>
 	private static float ModelTop(TeamEntity unit)
 	{
 		float top = 0f;
@@ -118,6 +163,9 @@ public class OverheadIcons
 		while (stack.Count > 0)
 		{
 			var node = stack.Pop();
+			// Hidden parts (a soldier's folded-away parachute) don't count.
+			if (node != unit && node is Node3D { Visible: false })
+				continue;
 			foreach (var child in node.GetChildren())
 				stack.Push(child);
 			if (node is not MeshInstance3D mesh || mesh.Mesh == null)

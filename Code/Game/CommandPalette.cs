@@ -4,6 +4,8 @@ namespace tacticals.Code.Game;
 /// The order bar at the bottom of the battle screen (drawn by BattleHud, run by Player). Every
 /// command always has its own slot and number key, in the fixed order below, so a key never
 /// changes meaning; those not every selected unit can take (TeamEntity.AddCommands) are dimmed.
+/// Fire is the exception: a team-wide artillery order, lit while any of the team's guns is manned
+/// whatever is selected (Player.UpdatePalette).
 /// </summary>
 public static class CommandPalette
 {
@@ -18,6 +20,7 @@ public static class CommandPalette
         CommandMode.Fire,
         CommandMode.Land,
         CommandMode.Deploy,
+        CommandMode.Build,
     };
 
     /// <summary>The number keys command_1..command_N; one per entry of ORDER.</summary>
@@ -26,7 +29,7 @@ public static class CommandPalette
     /// <summary>Shown greyed out and can't be armed until it has behaviour.</summary>
     public static bool IsImplemented(CommandMode mode)
     {
-        return mode is not (CommandMode.Land or CommandMode.Deploy);
+        return mode is not CommandMode.Land;
     }
 
     /// <summary>The key that gives the command while held, for the tooltip.</summary>
@@ -39,6 +42,7 @@ public static class CommandPalette
             CommandMode.Board => "B",
             CommandMode.Exit => "X",
             CommandMode.Fire => "F",
+            CommandMode.Build => "C",
             _ => null,
         };
     }
