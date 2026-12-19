@@ -142,7 +142,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
 
     public override void _Process(double delta)
     {
-        if (!IsComplete)
+        // Wrecked: it only stands there.
+        if (!IsComplete || IsInState(TeamEntityStates.TERMINATED))
             return;
 
         if (!_opened)
@@ -371,11 +372,16 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
         return players != null && players.Count > 0 ? (AnimationPlayer)players[0] : null;
     }
 
-    /// <summary>Hits on the stand or the gun shield. They stop the bullet and that is all.</summary>
+    /// <summary>Hits on it, deadly or not: no sound yet. What a hit does is BreakAt / PierceAt.</summary>
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
-        _damageTaken = 0;
     }
+
+    /// <summary>Once built, an explosive close by wrecks it. A site still going up is left alone.</summary>
+    protected override int BreakAt => IsComplete ? HEAVY_BREAK : int.MaxValue;
+
+    public override float BlastSize => 1f;
+
 
     /// <summary>A gunner killed at the gun leaves it free again, for either side to take.</summary>
     private void DropFallen()

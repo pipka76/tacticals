@@ -131,10 +131,24 @@ public partial class Heli : MovableTeamEntity, IPassengers
             return;
         }
 
+        if (IsInState(TeamEntityStates.TERMINATED))
+        {
+            HandleWreckFall(delta);
+            return;
+        }
+
         HandleAnimation();
         
         if (RaycastToTerrain(out var gnd, out _))
             GlobalPosition = new Vector3(GlobalPosition.X, gnd.Y + _aboveGround, GlobalPosition.Z);
+
+        // Nobody left at the controls up there (shot through the cabin): it settles down where it
+        // is, empty, for anyone to take.
+        if (_passengers.Count == 0 && _aboveGround > 0 && !IsInState(TeamEntityStates.LANDING))
+        {
+            ClearPendingStates();
+            SetNewState(TeamEntityStates.LANDING);
+        }
 
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
@@ -178,6 +192,44 @@ public partial class Heli : MovableTeamEntity, IPassengers
         }
         
         HandleIdle();
+    }
+
+    /// <summary>Wrecked: drops out of the sky onto the ground and stays there.</summary>
+    private void HandleWreckFall(double delta)
+    {
+        if (_aboveGround <= 0f)
+            return;
+
+        _aboveGround = Mathf.Max(0f, _aboveGround - WRECK_FALL_SPEED * (float)delta);
+        if (RaycastToTerrain(out var gnd, out _))
+            GlobalPosition = new Vector3(GlobalPosition.X, gnd.Y + _aboveGround, GlobalPosition.Z);
+        if (_aboveGround <= 0f)
+        {
+            RemoveFromGroup(EntityGroup.AIR_UNIT);
+            AddToGroup(EntityGroup.GROUND_UNIT);
+        }
+    }
+
+    private const float WRECK_FALL_SPEED = 25f;
+
+    /// <summary>An explosive close by wrecks it, with everyone and everything inside.</summary>
+    protected override int BreakAt => HEAVY_BREAK;
+
+    /// <summary>The turret's bullets go through the cabin and kill one inside; rifles don't.</summary>
+    protected override int PierceAt => PIERCE;
+
+    public override float BlastSize => 3f;
+
+    protected override void Break(TeamEntity shooter)
+    {
+        if (_sfxSound.HasValue)
+        {
+            Main3d.Current.Audio.Stop(_sfxSound.Value);
+            _sfxSound = null;
+        }
+        foreach (var crate in TakeCargo())
+            crate.Kill(shooter);
+        base.Break(shooter);
     }
 
     private void HandleIdle()

@@ -277,6 +277,23 @@ public partial class Crate : TeamEntity, IPassengers
 
     public bool HidesPassengers => false;
 
+    /// <summary>
+    /// Sturdy, so a stray blast is no nuisance: only an explosive right at it crushes it - a
+    /// grenade has to land on it, a shell within a few metres.
+    /// </summary>
+    protected override int BreakAt => CRATE_BREAK;
+
+    public const int CRATE_BREAK = 85;
+
+    public override float BlastSize => 0.6f;
+
+    /// <summary>Crushed: whoever pulled it lets go, and it is gone with what it carried.</summary>
+    protected override void Break(TeamEntity shooter)
+    {
+        ExitPassengers();
+        QueueFree();
+    }
+
     public bool BoardPassenger(TeamEntity entity)
     {
         // Nobody can hook up a crate in the hold or in the air.

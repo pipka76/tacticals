@@ -40,11 +40,6 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     public const float MIN_RANGE = 25f;
     public const float MAX_RANGE = 400f;
     private const float RELOAD_TIME = 15f;
-    /// <summary>
-    /// One hit at least this hard knocks the gun out - a shell landing close by. Damage never adds up:
-    /// bullets, however many, only ping off the steel.
-    /// </summary>
-    private const int DESTROY_DAMAGE = 150;
     private const float TURN_SPEED = 40f; // deg per second
     private const float AIM_TOLERANCE = 2f; // deg
     private const float MUZZLE_AHEAD = 3.5f;
@@ -53,7 +48,6 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     private readonly List<Node3D> _crewSpots = new();
     private Vector3 _fireTarget;
     private double _reloadT;
-    private bool _destroyed;
 
     public Artillery()
     {
@@ -124,6 +118,9 @@ public partial class Artillery : MovableTeamEntity, IPassengers
 
         // Network client: the server simulates, the synchronizer brings us the result.
         if (!IsSimulated)
+            return;
+
+        if (IsInState(TeamEntityStates.TERMINATED))
             return;
 
         DropFallen();
@@ -387,23 +384,16 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         _preparePatrolCheckpoints.Clear();
     }
 
-    /// <summary>Knocked out: the crew bails out and the gun is gone.</summary>
-    private void Destroy()
-    {
-        _destroyed = true;
-        foreach (var p in ExitPassengers())
-            p.SetVisible(true);
-        ClearPendingStates();
-        SetProcess(false);
-        QueueFree();
-    }
+    /// <summary>
+    /// An explosive close by wrecks it; bullets, however many, only ping off the steel. The crew
+    /// stands out in the open: it steps off, and the blast deals with each of them on its own.
+    /// </summary>
+    protected override int BreakAt => HEAVY_BREAK;
+
+    public override float BlastSize => 2f;
 
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
-        _damageTaken = 0;
-        if (!_destroyed && pDamage >= DESTROY_DAMAGE)
-            Destroy();
-
         if (pDamage < 50)
             Main3d.Current.Audio.Play3D("metal_ricochet", GlobalPosition);
         else

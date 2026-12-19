@@ -185,7 +185,7 @@ public partial class Soldier : MovableTeamEntity
 		if (!IsSimulated)
 			return;
 
-        if (_damageTaken > 0)
+        if (_killed)
 		{
 			SetNewState(TeamEntityStates.TERMINATED);
 			return;
@@ -935,8 +935,15 @@ public partial class Soldier : MovableTeamEntity
 		}
 	}
 
-	protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
+	/// <summary>Hit: shot or blown up, his next step puts him in TERMINATED.</summary>
+	private bool _killed;
+
+	/// <summary>Any hit kills him (BreakAt 1). Inside a carrier he dies only through it (TeamEntity.Kill).</summary>
+	protected override void Break(TeamEntity shooter)
 	{
+		if (_killed)
+			return;
+		_killed = true;
 		Mute();
 		Main3d.Current.Audio.Play3D("soldier_died", GlobalPosition);
 	}

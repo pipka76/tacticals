@@ -14,7 +14,6 @@ public partial class TeamEntity : CharacterBody3D
     protected int _maxPassengersCapacity;
     private Queue<Tuple<TeamEntityStates, object>> _entityStateQueue;
     protected TeamMembership _teamMembership;
-    protected int _damageTaken;
     /// <summary>
     /// Colliders of the entity's own that sit on the terrain layer, for RaycastToTerrain to look
     /// through - otherwise a unit whose model collides there would find itself as the ground.
@@ -26,7 +25,6 @@ public partial class TeamEntity : CharacterBody3D
         _passengers = new List<TeamEntity>();
         _entityStateQueue = new Queue<Tuple<TeamEntityStates, object>>(5);
         _maxPassengersCapacity = 0;
-        _damageTaken = 0;
         _teamMembership = TeamMembership.NEUTRAL;
     }
 
@@ -38,7 +36,13 @@ public partial class TeamEntity : CharacterBody3D
     public int NetState
     {
         get => (int)_enityState;
-        set => _enityState = (TeamEntityStates)value;
+        set
+        {
+            _enityState = (TeamEntityStates)value;
+            // Killed or wrecked on the server: nothing to command here any more.
+            if (_enityState == TeamEntityStates.TERMINATED)
+                IsSelected = false;
+        }
     }
 
     /// <summary>Team, synchronized like NetState - a vehicle changes hands when it is boarded.</summary>
@@ -137,6 +141,8 @@ public partial class TeamEntity : CharacterBody3D
 
     public bool BoardPassenger(TeamEntity entity)
     {
+        if (IsInState(TeamEntityStates.TERMINATED))
+            return false;
         if (_maxPassengersCapacity <= OccupiedSeats)
             return false;
 
@@ -346,16 +352,100 @@ public partial class TeamEntity : CharacterBody3D
     /// <summary>Team of whoever hit this last - the killer's, once it is dead (Spotting credits kills with it).</summary>
     public TeamMembership? LastHitBy { get; private set; }
 
+    // Hits never add up: there are no hit points. Each hit is judged alone by its punch - the
+    // projectile's Damage, an explosive's falling off with distance (ProjectileManager.Explode):
+    // rifle and tower 10 < turret 20 < grenade 100, tank shell 140, artillery shell 200 at the middle.
+
+    /// <summary>The punch one hit needs to kill or wreck this. Any hit kills a soldier.</summary>
+    protected virtual int BreakAt => 1;
+
+    /// <summary>
+    /// The punch that goes through without wrecking it and kills one of those inside (the turret
+    /// through a tower or a heli). Never by default.
+    /// </summary>
+    protected virtual int PierceAt => int.MaxValue;
+
+    /// <summary>Punch it takes to wreck vehicles and structures: an explosive close by, never a bullet.</summary>
+    public const int HEAVY_BREAK = 60;
+    /// <summary>Punch a turret bullet has, and so what it takes to pierce a tower or a heli.</summary>
+    public const int PIERCE = 20;
+
+    /// <summary>
+    /// Rough half-size of the body: a blast is measured from its surface, not its middle, so a
+    /// grenade on a tank's deck counts as close.
+    /// </summary>
+    public virtual float BlastSize => 0.5f;
+
     public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
-        _damageTaken += pDamage;
+        if (IsInState(TeamEntityStates.TERMINATED) || IsQueuedForDeletion())
+            return;
         if (pShooter != null && GodotObject.IsInstanceValid(pShooter))
             LastHitBy = pShooter.Team;
         HitTaken(pDamage, pShooter, hitPos);
+
+        if (pDamage >= BreakAt)
+            Break(pShooter);
+        else if (pDamage >= PierceAt)
+            KillPassenger(pShooter);
     }
-    
+
+    /// <summary>Kills it outright, whatever it is - a passenger hit inside his carrier.</summary>
+    public void Kill(TeamEntity shooter)
+    {
+        if (IsInState(TeamEntityStates.TERMINATED) || IsQueuedForDeletion())
+            return;
+        if (shooter != null && GodotObject.IsInstanceValid(shooter))
+            LastHitBy = shooter.Team;
+        Break(shooter);
+    }
+
+    /// <summary>Sounds and such on any hit, deadly or not. The outcome is TakeHit's.</summary>
     protected virtual void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
+    }
+
+    /// <summary>
+    /// A hit hard enough: by default the thing is wrecked - it stays where it is, dead (TERMINATED)
+    /// and neutral, nobody can use it again. Who was hidden inside dies with it; who stood out in
+    /// the open at it (a gun's crew) steps off, and the blast deals with him on its own.
+    /// </summary>
+    protected virtual void Break(TeamEntity shooter)
+    {
+        bool hides = this is not IPassengers carrier || carrier.HidesPassengers;
+        var inside = new List<TeamEntity>(_passengers);
+        _passengers.Clear();
+        foreach (var p in inside)
+        {
+            if (!GodotObject.IsInstanceValid(p))
+                continue;
+            if (hides)
+                p.Kill(shooter);
+            else
+            {
+                p.SetNewState(TeamEntityStates.IDLE);
+                p.SetVisible(true);
+            }
+        }
+
+        _teamMembership = TeamMembership.NEUTRAL;
+        ClearPendingStates();
+        SetNewState(TeamEntityStates.TERMINATED);
+        IsSelected = false;
+    }
+
+    /// <summary>One of those inside, picked at random, is killed; with nobody left it is up for grabs.</summary>
+    protected void KillPassenger(TeamEntity shooter)
+    {
+        _passengers.RemoveAll(p => !GodotObject.IsInstanceValid(p) || p.IsInState(TeamEntityStates.TERMINATED));
+        if (_passengers.Count == 0)
+            return;
+
+        var victim = _passengers[Random.Shared.Next(_passengers.Count)];
+        _passengers.Remove(victim);
+        if (_passengers.Count == 0)
+            _teamMembership = TeamMembership.NEUTRAL;
+        victim.Kill(shooter);
     }
 
     public bool IsMemberOf(TeamMembership memberOf)

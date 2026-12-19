@@ -84,6 +84,10 @@ public partial class Tank : MovableTeamEntity, IPassengers
             return;
         }
 
+        // Wrecked: it only stands there.
+        if (IsInState(TeamEntityStates.TERMINATED))
+            return;
+
         HandleAnimation();
 
         if (_attackT > 0.0)
@@ -406,6 +410,22 @@ public partial class Tank : MovableTeamEntity, IPassengers
     }
 
     
+    /// <summary>Only an explosive close by wrecks it, with its crew. Bullets, the turret's too, ping off.</summary>
+    protected override int BreakAt => HEAVY_BREAK;
+
+    public override float BlastSize => 2.5f;
+
+    protected override void Break(TeamEntity shooter)
+    {
+        if (_sfxSound.HasValue)
+        {
+            Main3d.Current.Audio.Stop(_sfxSound.Value);
+            _sfxSound = null;
+        }
+        _enemyTarget = null;
+        base.Break(shooter);
+    }
+
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
         if (pDamage < 50)

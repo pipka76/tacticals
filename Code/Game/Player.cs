@@ -22,6 +22,7 @@ public partial class Player : Node3D
 	/// <summary>Waypoints collected while "move_army" is held, committed on release.</summary>
 	private readonly List<Vector3> _moveWaypoints = new List<Vector3>();
 	private CommandCursor _commandCursor;
+	private bool _explosionPrewarmed;
 	/// <summary>The commands every selected unit can take; the palette dims the others.</summary>
 	private readonly HashSet<CommandMode> _paletteCommon = new HashSet<CommandMode>();
 	private readonly HashSet<CommandMode> _unitCommands = new HashSet<CommandMode>();
@@ -400,6 +401,22 @@ public partial class Player : Node3D
 	}
 
 	// Called every frame. 'delta' is the elapsed time since the previous frame.
+	/// <summary>
+	/// Draws a blast once just behind the ground in the middle of the view, hidden by it, so the
+	/// first real explosion does not stall a frame compiling its shaders. Waits until the camera
+	/// looks at some ground.
+	/// </summary>
+	private void PrewarmExplosion()
+	{
+		var from = _godCamera.GlobalPosition;
+		var forward = -_godCamera.GlobalBasis.Z;
+		var query = PhysicsRayQueryParameters3D.Create(from, from + forward * VIEW_DISTANCE, 1);
+		var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
+		if (hit.Count == 0) return;
+		_explosionPrewarmed = true;
+		ExplosionEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
+	}
+
 	public override void _Process(double delta)
 	{
 		var map = GetParent().GetParent() as IGameMap;
@@ -415,8 +432,10 @@ public partial class Player : Node3D
 		}
 
 		_godCamera.Fov = _inputs.CameraFov;
-		_godCamera.Rotation = new Vector3(_inputs.CameraDegX, _inputs.CameraYaw, 0);
+		_godCamera.Rotation = new Vector3(_inputs.CameraDegX, _inputs.CameraYaw, 0) + CameraShake.Sample((float)delta);
 		_godCamera.Position = new Vector3(_godCamera.Position.X, _inputs.CameraY, _godCamera.Position.Z);
+		if (!_explosionPrewarmed && _commandCursor != null)
+			PrewarmExplosion();
 
 		// One ground pick for the whole frame, taken after the camera has been moved into this
 		// frame's pose so the marker does not trail the view while panning or zooming.
@@ -764,6 +783,9 @@ public partial class Player : Node3D
 		for (Node n = MouseRaycastToEntity(0b1110 | PICK_LAYER, skipBoarded: true); n != null && entity == null; n = n.GetParent())
 			entity = n as TeamEntity;
 		entity ??= MouseRaycastToGarrison();
+		// A wreck or a body: nothing to command.
+		if (entity != null && entity.IsInState(TeamEntityStates.TERMINATED))
+			entity = null;
 
 		if (additive)
 		{

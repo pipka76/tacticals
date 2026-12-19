@@ -469,13 +469,17 @@ public partial class ProjectileManager : Node3D
 
     private void Explode(Vector3 center, Projectile p)
     {
-        foreach (var group in new[] { EntityGroup.GROUND_UNIT, EntityGroup.AIR_UNIT })
+        // The punch falls off from the full Damage at the middle to nothing at BlastRadius, measured
+        // from each target's surface (BlastSize). One target, one verdict (TeamEntity.TakeHit):
+        // anyone in the open dies anywhere in the radius, a vehicle or structure only close in.
+        // Who sits hidden inside something is left to it - he dies if it is wrecked or pierced.
+        foreach (var group in new[] { EntityGroup.GROUND_UNIT, EntityGroup.AIR_UNIT, EntityGroup.GARRISONS })
         {
             foreach (var node in GetTree().GetNodesInGroup(group))
             {
-                if (node is not TeamEntity target) continue;
+                if (node is not TeamEntity target || !target.IsVisibleInTree()) continue;
 
-                float d = target.GlobalPosition.DistanceTo(center);
+                float d = Mathf.Max(0f, target.GlobalPosition.DistanceTo(center) - target.BlastSize);
                 if (d >= p.BlastRadius) continue;
 
                 int dmg = Mathf.RoundToInt(p.Damage * (1f - d / p.BlastRadius));
@@ -493,51 +497,10 @@ public partial class ProjectileManager : Node3D
             SpawnExplosionEffect(center, p.BlastRadius);
     }
 
-    /// <summary>Placeholder blast: a flash ball that swells and fades, and a burst of sparks.</summary>
+    /// <summary>The blast players see and feel: <see cref="ExplosionEffect"/> and a <see cref="CameraShake"/>.</summary>
     private void SpawnExplosionEffect(Vector3 center, float radius)
     {
-        var flashMaterial = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(1f, 0.65f, 0.2f, 0.8f)
-        };
-        var flash = new MeshInstance3D
-        {
-            Mesh = new SphereMesh { Radius = 1f, Height = 2f },
-            MaterialOverride = flashMaterial,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Scale = Vector3.One * 0.3f
-        };
-        AddChild(flash);
-        flash.GlobalPosition = center;
-
-        var tween = CreateTween();
-        tween.TweenProperty(flash, "scale", Vector3.One * radius * 0.5f, 0.3f);
-        tween.Parallel().TweenProperty(flashMaterial, "albedo_color:a", 0f, 0.3f);
-        tween.TweenCallback(Callable.From(flash.QueueFree));
-
-        var sparks = new CpuParticles3D
-        {
-            OneShot = true,
-            Amount = 40,
-            Lifetime = 0.8f,
-            Explosiveness = 1f,
-            Direction = Vector3.Up,
-            Spread = 180f,
-            InitialVelocityMin = 4f,
-            InitialVelocityMax = 10f,
-            Gravity = GRAVITY,
-            Mesh = new SphereMesh { Radius = 0.1f, Height = 0.2f },
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color(1f, 0.8f, 0.3f)
-            }
-        };
-        AddChild(sparks);
-        sparks.GlobalPosition = center;
-        sparks.Emitting = true;
-        GetTree().CreateTimer(sparks.Lifetime + 0.2f).Timeout += sparks.QueueFree;
+        ExplosionEffect.Spawn(this, center, radius);
+        CameraShake.Add(center, radius);
     }
 }

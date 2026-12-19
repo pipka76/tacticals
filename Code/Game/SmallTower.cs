@@ -144,7 +144,8 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
 
     public override void _Process(double delta)
     {
-        if (!IsComplete)
+        // Wrecked: it only stands there.
+        if (!IsComplete || IsInState(TeamEntityStates.TERMINATED))
             return;
 
         if (!_opened)
@@ -219,11 +220,19 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
         occupant.GlobalRotation = new Vector3(0f, Mathf.Atan2(-facing.X, -facing.Z), 0f);
     }
 
-    /// <summary>Hits on the walls. They stop the bullet and that is all.</summary>
+    /// <summary>Hits on it, deadly or not: no sound yet. What a hit does is BreakAt / PierceAt.</summary>
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {
-        _damageTaken = 0;
     }
+
+    /// <summary>Once built, an explosive close by wrecks it. A site still going up is left alone.</summary>
+    protected override int BreakAt => IsComplete ? HEAVY_BREAK : int.MaxValue;
+
+    /// <summary>The turret's bullets go through the walls and kill whoever is inside; rifles don't.</summary>
+    protected override int PierceAt => IsComplete ? PIERCE : int.MaxValue;
+
+    public override float BlastSize => 2f;
+
 
     /// <summary>A soldier killed inside leaves the tower free again, for either side to take.</summary>
     private void DropFallen()
