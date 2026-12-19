@@ -38,10 +38,13 @@ public partial class TeamEntity : CharacterBody3D
         get => (int)_enityState;
         set
         {
+            var old = _enityState;
             _enityState = (TeamEntityStates)value;
             // Killed or wrecked on the server: nothing to command here any more.
             if (_enityState == TeamEntityStates.TERMINATED)
                 IsSelected = false;
+            if (old != TeamEntityStates.TERMINATED && _enityState == TeamEntityStates.TERMINATED)
+                ShowWreck();
         }
     }
 
@@ -272,7 +275,54 @@ public partial class TeamEntity : CharacterBody3D
 
     public void SetNewState(TeamEntityStates newState)
     {
+        var old = _enityState;
         _enityState = newState;
+        if (old != TeamEntityStates.TERMINATED && newState == TeamEntityStates.TERMINATED)
+            ShowWreck();
+    }
+
+    /// <summary>
+    /// Never picks a target by itself - a dummy on the Campain Demo's target range. Orders still
+    /// work; it just doesn't shoot back. Checked where each shooter looks for enemies.
+    /// </summary>
+    public bool HoldFire { get; set; }
+
+    /// <summary>Whether it blows up and burns when wrecked: vehicles and structures, not soldiers.</summary>
+    protected virtual bool BurnsWhenWrecked => this is not Soldier;
+
+    /// <summary>Pause between the hit and the wreck going up, so it reads as its own blast.</summary>
+    private const double WRECK_BLAST_DELAY = 0.3;
+    private ulong _enteredFrame;
+
+    public override void _EnterTree()
+    {
+        _enteredFrame = Engine.GetProcessFrames();
+    }
+
+    /// <summary>
+    /// Just wrecked, seen on this peer (server/offline from SetNewState, a client from the synced
+    /// NetState): a vehicle or structure blows up a moment after the hit and is left burning
+    /// (<see cref="WreckFire"/>). Nothing on the headless server.
+    /// </summary>
+    private void ShowWreck()
+    {
+        if (!BurnsWhenWrecked || !IsInsideTree() || DisplayServer.GetName() == "headless")
+            return;
+
+        WreckFire.Start(this, BlastSize * 0.6f);
+
+        // Already a wreck when it reached us (spawned to a late peer): it burns, the blast is long over.
+        if (Engine.GetProcessFrames() - _enteredFrame < 30)
+            return;
+        GetTree().CreateTimer(WRECK_BLAST_DELAY).Timeout += () =>
+        {
+            if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                return;
+            float radius = Mathf.Max(BlastSize * 3f, 5f);
+            var center = GlobalPosition + Vector3.Up * BlastSize * 0.5f;
+            ExplosionEffect.Spawn(Main3d.Current.Projectiles, center, radius);
+            CameraShake.Add(center, radius);
+        };
     }
 
     public void Command(TeamEntityCommands cmd, bool valid, TeamEntityCommandParameters parameters = null)

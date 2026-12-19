@@ -18,6 +18,12 @@ public partial class Soldier : MovableTeamEntity
 	private AnimationPlayer _animPlayer;
 	private SoundHandle? _sfxSound;
 	private const float AWARE_RADIUS = 50f;
+	/// <summary>
+	/// Alert radius: an enemy his team has spotted (on the minimap, by anyone) this close makes him turn
+	/// to face it (idle: he turns; on patrol: he walks on, looking that way), so his own SOLDIER_FOV cone gets to check whether he can shoot it.
+	/// </summary>
+	private const float ALERT_RADIUS = 70f;
+	private Vector2? _alertAt;
 	private const float AWARE_CHECK_INTERVAL = 0.2f;
 	private const float LOOKOUT_INTERVAL = 15f;
 	private const float LOOKOUT_DURATION = 8f;
@@ -286,12 +292,24 @@ public partial class Soldier : MovableTeamEntity
 			//Mute();
 		}
 
-		HandleLookout(delta, 8, 5);
+		// A spotted enemy near: he keeps walking but looks that way (over his shoulder if need be).
+		bool checkNow = !HoldFire && _awareT - delta <= 0.0;
+		if (_alertAt is Vector2 alert)
+		{
+			ResetLookout();
+			float yaw = Mathf.Atan2(-(alert.X - GlobalPosition.X), -(alert.Y - GlobalPosition.Z));
+			_eyeAngle = Mathf.AngleDifference(GlobalRotation.Y, yaw);
+		}
+		else
+			HandleLookout(delta, 8, 5);
+
 		if (CheckForEnemies(delta))
 		{
 			SetNewState(TeamEntityStates.ATTACK);
 			EnqueueState(TeamEntityStates.PATROL);
 		}
+		else if (checkNow)
+			_alertAt = FindSpottedEnemyNear();
     }
 
 	private void HandleLookout(double delta, double duration = LOOKOUT_DURATION, double interval = LOOKOUT_INTERVAL)
@@ -424,6 +442,8 @@ public partial class Soldier : MovableTeamEntity
 
 	private bool CheckForEnemies(double delta)
 	{
+		if (HoldFire)
+			return false;
         _awareT -= delta;
         if (_awareT <= 0.0)
         {
@@ -750,10 +770,46 @@ public partial class Soldier : MovableTeamEntity
 
 	private void HandleIdle(double delta)
 	{
+		bool checkNow = !HoldFire && _awareT - delta <= 0.0;
 		if(CheckForEnemies(delta))
             EnqueueState(TeamEntityStates.ATTACK);
-        HandleLookout(delta);
+		else if (checkNow)
+			_alertAt = FindSpottedEnemyNear();
+
+		if (_alertAt is Vector2 alert)
+		{
+			// Face the spotted enemy, eyes straight ahead, so the next CheckForEnemies looks right at it.
+			RotateTowards(new Vector3(alert.X, 0, alert.Y));
+			ResetLookout();
+		}
+		else
+			HandleLookout(delta);
         TransitionToNextState();
+	}
+
+	/// <summary>
+	/// The nearest enemy his team currently has spotted (Spotting, what shows on the minimap) within
+	/// ALERT_RADIUS, or null.
+	/// </summary>
+	private Vector2? FindSpottedEnemyNear()
+	{
+		if (Spotting.Current == null)
+			return null;
+
+		var me = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+		Vector2? best = null;
+		float bestD2 = ALERT_RADIUS * ALERT_RADIUS;
+		foreach (var mark in Spotting.Current.MarksFor(_teamMembership))
+		{
+			if (mark.State != Spotting.MarkState.Spotted)
+				continue;
+			float d2 = me.DistanceSquaredTo(mark.Position);
+			if (d2 > bestD2)
+				continue;
+			best = mark.Position;
+			bestD2 = d2;
+		}
+		return best;
 	}
 
 	private void ResetLookout()
@@ -962,6 +1018,7 @@ public partial class Soldier : MovableTeamEntity
 		var forward = new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
 		var exclude = new Godot.Collections.Array<Rid> { GetRid() };
 		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SOLDIER_FOV, AWARE_RADIUS, exclude);
+		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, 360f, ALERT_RADIUS, exclude);
 
 		// The binoculars: from synced state (NetState, rotation, NetEyeAngle), along his eyes.
 		if (IsInState(TeamEntityStates.SPOT))

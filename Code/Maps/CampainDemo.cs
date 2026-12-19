@@ -29,6 +29,10 @@ public partial class CampainDemo :  Node3D, IGameMap
         _map = mm.MapExistingSurface(_mgr, meshes);
 
         LoadResources();
+
+        // Offline sandbox: a row of targets that never shoot back, for trying weapons out on.
+        if (Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
+            TargetRange.Build(this);
 		
         if (_map != null && DisplayServer.GetName() != "headless")
             BattleHud.Current?.Open(_map);

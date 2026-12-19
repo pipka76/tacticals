@@ -7,6 +7,8 @@ using System.Collections.Generic;
 /// the tank's turret scans the field, and a helicopter flies across now and then with its rotor
 /// spinning. Parts of the models are found by name (turret, rotor), so a model without them just
 /// stays still. Runs only while the scene is visible (Main3d hides it during a battle).
+/// Its WorldEnvironment (sky, fog) is switched off while hidden: hiding doesn't stop a
+/// WorldEnvironment applying, and it would put the menu's fog over the battle.
 /// </summary>
 public partial class MenuBackground : Node3D
 {
@@ -29,6 +31,8 @@ public partial class MenuBackground : Node3D
 	private float _time;
 	private float _heliX;
 	private float _heliWait;
+	private WorldEnvironment _worldEnvironment;
+	private Godot.Environment _environment;
 
 	public override void _Ready()
 	{
@@ -38,6 +42,11 @@ public partial class MenuBackground : Node3D
 			SetProcess(false);
 			return;
 		}
+
+		_worldEnvironment = GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
+		_environment = _worldEnvironment?.Environment;
+		VisibilityChanged += UpdateEnvironment;
+		UpdateEnvironment();
 
 		_camera = GetNode<Camera3D>("Camera3D");
 		_cameraBase = _camera.Transform;
@@ -77,6 +86,13 @@ public partial class MenuBackground : Node3D
 			node.Basis = new Basis(Vector3.Up, scan) * basis;
 
 		UpdateHeli(dt);
+	}
+
+	/// <summary>The menu's look only while the menu shows; a level brings its own.</summary>
+	private void UpdateEnvironment()
+	{
+		if (_worldEnvironment != null)
+			_worldEnvironment.Environment = IsVisibleInTree() ? _environment : null;
 	}
 
 	private void UpdateHeli(float dt)

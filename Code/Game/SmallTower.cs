@@ -362,6 +362,8 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
     /// <summary>Nearest enemy the occupant can see through one of the slits.</summary>
     private TeamEntity FindVisibleEnemy()
     {
+        if (HoldFire)
+            return null;
         return Sight.FindNearest(this, Eye, AWARE_RADIUS, e => e != this && e != Occupant && IsValidTarget(e));
     }
 

@@ -16,9 +16,9 @@ public static class ExplosionEffect
 	private const float MIN_SCALE = 0.6f;
 	private const float MAX_SCALE = 1.6f;
 	/// <summary>How long the particle nodes live; longer than the longest particle (smoke).</summary>
-	private const float EFFECT_SECONDS = 4.5f;
+	private const float EFFECT_SECONDS = 7f;
 
-	private const float FLASH_ENERGY = 8f;
+	private const float FLASH_ENERGY = 10f;
 	private const float FLASH_SECONDS = 0.35f;
 
 	/// <summary>A blast further than this above the ground leaves no scorch and raises no dust.</summary>
@@ -33,6 +33,7 @@ public static class ExplosionEffect
 	private static Mesh _ball = null!, _chunk = null!;
 	private static Material _fireMaterial = null!, _shadedMaterial = null!;
 	private static ParticleProcessMaterial _fireball = null!, _sparks = null!, _debris = null!, _dust = null!, _smoke = null!;
+	private static ParticleProcessMaterial _wreckFlames = null!, _wreckSmoke = null!;
 	private static Texture2D _scorchTexture = null!;
 
 	/// <summary>
@@ -46,6 +47,7 @@ public static class ExplosionEffect
 		parent.AddChild(root);
 		root.GlobalPosition = hidden;
 		AddAllParticles(root);
+		AddWreckEmitters(root);
 		var decal = new Decal { Size = Vector3.One, TextureAlbedo = _scorchTexture };
 		root.AddChild(decal);
 		parent.GetTree().CreateTimer(1.0).Timeout += root.QueueFree;
@@ -76,11 +78,11 @@ public static class ExplosionEffect
 	/// <summary>Every particle part of a blast; returns the dust ring, if asked for.</summary>
 	private static GpuParticles3D? AddAllParticles(Node3D root, bool dust = true)
 	{
-		AddParticles(root, _fireball, _ball, _fireMaterial, 12, 0.55f, 1f);
-		AddParticles(root, _sparks, _ball, _fireMaterial, 24, 0.6f, 1f);
-		AddParticles(root, _debris, _chunk, _shadedMaterial, 14, 1.6f, 1f);
-		AddParticles(root, _smoke, _ball, _shadedMaterial, 10, 3.5f, 0.85f);
-		return dust ? AddParticles(root, _dust, _ball, _shadedMaterial, 14, 1.6f, 1f) : null;
+		AddParticles(root, _fireball, _ball, _fireMaterial, 18, 0.7f, 1f);
+		AddParticles(root, _sparks, _ball, _fireMaterial, 30, 0.7f, 1f);
+		AddParticles(root, _debris, _chunk, _shadedMaterial, 18, 1.8f, 1f);
+		AddParticles(root, _smoke, _ball, _shadedMaterial, 18, 5.5f, 0.8f);
+		return dust ? AddParticles(root, _dust, _ball, _shadedMaterial, 20, 1.8f, 1f) : null;
 	}
 
 	private static GpuParticles3D AddParticles(Node3D root, ParticleProcessMaterial process, Mesh mesh, Material material,
@@ -98,7 +100,7 @@ public static class ExplosionEffect
 			ProcessMaterial = process,
 			DrawPass1 = mesh,
 			MaterialOverride = material,
-			VisibilityAabb = new Aabb(new Vector3(-20, -6, -20), new Vector3(40, 36, 40)),
+			VisibilityAabb = new Aabb(new Vector3(-25, -6, -25), new Vector3(50, 56, 50)),
 		};
 		root.AddChild(particles);
 		particles.Emitting = true;
@@ -130,7 +132,7 @@ public static class ExplosionEffect
 				old.QueueFree();
 		}
 
-		float size = radius * 0.9f;
+		float size = radius * 1.2f;
 		var decal = new Decal
 		{
 			Size = new Vector3(size, 4f, size),
@@ -192,15 +194,15 @@ void fragment() {
 		_fireball = new ParticleProcessMaterial
 		{
 			EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Sphere,
-			EmissionSphereRadius = 0.8f,
+			EmissionSphereRadius = 1.5f,
 			Spread = 180f,
-			InitialVelocityMin = 2f,
-			InitialVelocityMax = 5f,
-			Gravity = Vector3.Up,
-			DampingMin = 4f,
-			DampingMax = 6f,
-			ScaleMin = 2f,
-			ScaleMax = 3.2f,
+			InitialVelocityMin = 5f,
+			InitialVelocityMax = 10f,
+			Gravity = new Vector3(0, 2f, 0),
+			DampingMin = 8f,
+			DampingMax = 11f,
+			ScaleMin = 2.6f,
+			ScaleMax = 4f,
 			ScaleCurve = Curve((0f, 0.4f), (0.12f, 1f), (1f, 0f)),
 			ColorRamp = Ramp(
 				(0f, new Color(1f, 0.95f, 0.6f)),
@@ -212,8 +214,8 @@ void fragment() {
 		_sparks = new ParticleProcessMaterial
 		{
 			Spread = 180f,
-			InitialVelocityMin = 10f,
-			InitialVelocityMax = 20f,
+			InitialVelocityMin = 12f,
+			InitialVelocityMax = 24f,
 			Gravity = new Vector3(0, -9.8f, 0),
 			ScaleMin = 0.06f,
 			ScaleMax = 0.12f,
@@ -225,15 +227,15 @@ void fragment() {
 		{
 			Direction = Vector3.Up,
 			Spread = 50f,
-			InitialVelocityMin = 8f,
-			InitialVelocityMax = 16f,
+			InitialVelocityMin = 10f,
+			InitialVelocityMax = 20f,
 			Gravity = new Vector3(0, -14f, 0),
 			AngularVelocityMin = -360f,
 			AngularVelocityMax = 360f,
 			AngleMin = 0f,
 			AngleMax = 360f,
-			ScaleMin = 0.15f,
-			ScaleMax = 0.35f,
+			ScaleMin = 0.2f,
+			ScaleMax = 0.45f,
 			ScaleCurve = Curve((0f, 1f), (0.8f, 1f), (1f, 0f)),
 			ColorRamp = Ramp((0f, new Color(0.3f, 0.24f, 0.18f)), (1f, new Color(0.22f, 0.2f, 0.18f))),
 		};
@@ -244,13 +246,14 @@ void fragment() {
 			Direction = Vector3.Right,
 			Spread = 180f,
 			Flatness = 1f,
-			InitialVelocityMin = 6f,
-			InitialVelocityMax = 9f,
+			// Rolls out about as far as the blast reaches (v² / 2·damping ≈ 7 m).
+			InitialVelocityMin = 9f,
+			InitialVelocityMax = 11f,
 			Gravity = new Vector3(0, 0.3f, 0),
-			DampingMin = 5f,
-			DampingMax = 7f,
-			ScaleMin = 0.8f,
-			ScaleMax = 1.4f,
+			DampingMin = 6f,
+			DampingMax = 6f,
+			ScaleMin = 1.2f,
+			ScaleMax = 2f,
 			ScaleCurve = Curve((0f, 0.3f), (0.25f, 1f), (1f, 0f)),
 			ColorRamp = Ramp((0f, new Color(0.5f, 0.44f, 0.34f)), (1f, new Color(0.58f, 0.54f, 0.46f))),
 		};
@@ -258,24 +261,93 @@ void fragment() {
 		_smoke = new ParticleProcessMaterial
 		{
 			EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Sphere,
-			EmissionSphereRadius = 1f,
+			EmissionSphereRadius = 2.5f,
 			Direction = Vector3.Up,
-			Spread = 35f,
-			InitialVelocityMin = 1.5f,
-			InitialVelocityMax = 3f,
-			Gravity = new Vector3(0, 0.8f, 0),
-			DampingMin = 0.5f,
-			DampingMax = 1f,
-			ScaleMin = 1.2f,
-			ScaleMax = 2f,
-			ScaleCurve = Curve((0f, 0.2f), (0.3f, 1f), (1f, 0f)),
+			Spread = 30f,
+			// Climbs some 20 m before it is gone.
+			InitialVelocityMin = 2.5f,
+			InitialVelocityMax = 4f,
+			Gravity = new Vector3(0, 0.5f, 0),
+			DampingMin = 0.3f,
+			DampingMax = 0.3f,
+			ScaleMin = 2f,
+			ScaleMax = 3.4f,
+			ScaleCurve = Curve((0f, 0.2f), (0.25f, 1f), (0.7f, 0.9f), (1f, 0f)),
 			ColorRamp = Ramp(
 				(0f, new Color(0.2f, 0.18f, 0.17f)),
 				(0.4f, new Color(0.35f, 0.34f, 0.33f)),
 				(1f, new Color(0.6f, 0.6f, 0.6f))),
 		};
 
+		// A wreck's fire: small flames licking up off the hull...
+		_wreckFlames = new ParticleProcessMaterial
+		{
+			EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Sphere,
+			EmissionSphereRadius = 0.8f,
+			Direction = Vector3.Up,
+			Spread = 15f,
+			InitialVelocityMin = 1.5f,
+			InitialVelocityMax = 3f,
+			Gravity = new Vector3(0, 2f, 0),
+			ScaleMin = 0.5f,
+			ScaleMax = 0.9f,
+			ScaleCurve = Curve((0f, 0.6f), (0.2f, 1f), (1f, 0f)),
+			ColorRamp = Ramp(
+				(0f, new Color(1f, 0.85f, 0.4f)),
+				(0.5f, new Color(1f, 0.45f, 0.08f)),
+				(1f, new Color(0.5f, 0.12f, 0.05f))),
+		};
+
+		// ...and the black column they feed, leaning off with the wind as it climbs.
+		_wreckSmoke = new ParticleProcessMaterial
+		{
+			EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Sphere,
+			EmissionSphereRadius = 0.8f,
+			Direction = Vector3.Up,
+			Spread = 10f,
+			InitialVelocityMin = 3f,
+			InitialVelocityMax = 4.5f,
+			Gravity = new Vector3(0.6f, 0.4f, 0.25f),
+			DampingMin = 0.2f,
+			DampingMax = 0.2f,
+			ScaleMin = 1f,
+			ScaleMax = 1.6f,
+			ScaleCurve = Curve((0f, 0.4f), (0.3f, 1.4f), (0.8f, 2f), (1f, 0f)),
+			ColorRamp = Ramp(
+				(0f, new Color(0.12f, 0.11f, 0.1f)),
+				(0.5f, new Color(0.25f, 0.24f, 0.23f)),
+				(1f, new Color(0.45f, 0.45f, 0.45f))),
+		};
+
 		_scorchTexture = ScorchTexture();
+	}
+
+	/// <summary>A wreck's fire and smoke, looping: for <see cref="WreckFire"/>.</summary>
+	internal static (GpuParticles3D flames, GpuParticles3D smoke) AddWreckEmitters(Node3D parent)
+	{
+		Build();
+		var flames = Looping(parent, _wreckFlames, _ball, _fireMaterial, 14, 0.9f);
+		var smoke = Looping(parent, _wreckSmoke, _ball, _shadedMaterial, 24, 7f);
+		return (flames, smoke);
+	}
+
+	private static GpuParticles3D Looping(Node3D parent, ParticleProcessMaterial process, Mesh mesh, Material material, int amount, float lifetime)
+	{
+		var particles = new GpuParticles3D
+		{
+			Amount = amount,
+			Lifetime = lifetime,
+			Randomness = 0.3f,
+			// World space: the column stays where it rose while a falling wreck drops away from it.
+			LocalCoords = false,
+			ProcessMaterial = process,
+			DrawPass1 = mesh,
+			MaterialOverride = material,
+			VisibilityAabb = new Aabb(new Vector3(-30, -10, -30), new Vector3(60, 60, 60)),
+		};
+		parent.AddChild(particles);
+		particles.Emitting = true;
+		return particles;
 	}
 
 	/// <summary>The same mesh with every face flat-shaded, like the low-poly models.</summary>

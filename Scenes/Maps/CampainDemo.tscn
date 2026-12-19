@@ -21,6 +21,13 @@
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_uwkgb"]
 
+[sub_resource type="Environment" id="Environment_demo"]
+background_mode = 1
+background_color = Color(0.22619998, 0.28681, 0.29, 1)
+background_energy_multiplier = 2.07
+ambient_light_source = 3
+ambient_light_color = Color(1, 1, 1, 1)
+
 [node name="CampainDemo" type="Node3D" unique_id=568710814]
 script = ExtResource("1_wp650")
 
@@ -28,6 +35,9 @@ script = ExtResource("1_wp650")
 transform = Transform3D(1, 0, 0, 0, 0.17364822, 0.9848077, 0, -0.9848077, 0.17364822, 50, 1000, 50)
 light_energy = 0.592
 shadow_enabled = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1203948571]
+environment = SubResource("Environment_demo")
 
 [node name="Entities" type="Node" parent="." unique_id=1966785299]
 

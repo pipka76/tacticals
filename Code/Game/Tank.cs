@@ -393,7 +393,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     {
 	    // Only a manned tank looks for targets; an empty (neutral) one would take every team for an enemy.
 	    _awareT -= delta;
-	    if (_awareT <= 0.0 && !IsMemberOf(TeamMembership.NEUTRAL))
+	    if (_awareT <= 0.0 && !IsMemberOf(TeamMembership.NEUTRAL) && !HoldFire)
 	    {
 		    _awareT = AWARE_CHECK_INTERVAL;
 

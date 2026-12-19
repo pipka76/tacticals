@@ -271,6 +271,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
     /// <summary>Nearest enemy the gunner can see within the spotting arc off the barrel.</summary>
     private TeamEntity FindTarget()
     {
+        if (HoldFire)
+            return null;
         return Sight.FindNearest(this, Muzzle, RANGE, e =>
             e != this && e != Gunner
             && Mathf.Abs(Mathf.RadToDeg(YawOffTo(e.GlobalPosition))) <= SPOT_HALF_ARC
