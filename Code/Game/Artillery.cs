@@ -254,7 +254,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     private void Fire()
     {
         _reloadT = RELOAD_TIME;
-        Main3d.Current.Audio.Play3D("metal_hit_heavy", GlobalPosition);   // placeholder until there is a gun sound
+        Main3d.Current.Audio.Play3D("artillery_fire", GlobalPosition);
 
         var forward = GlobalBasis.Orthonormalized() * Vector3.Forward;
         var muzzle = GlobalPosition + forward * MUZZLE_AHEAD + Vector3.Up * MUZZLE_HEIGHT;
@@ -276,7 +276,8 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             Life = SHELL_FUSE,
             Damage = SHELL_DAMAGE,
             BlastRadius = SHELL_RADIUS,
-            Model = ProjectileModel.Shell
+            Model = ProjectileModel.Shell,
+            ImpactSound = "artillery_shell_impact"
         });
     }
 

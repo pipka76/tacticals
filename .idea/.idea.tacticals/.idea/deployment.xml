@@ -5,7 +5,7 @@
       <paths name="HomeUbuntu">
         <serverdata>
           <mappings>
-            <mapping deploy="tacticals/api" local="$PROJECT_DIR$/../tacticals-api-server/tacticals-api-server/bin/ExportRelease/net8.0" web="/" />
+            <mapping deploy="tacticals-api" local="$PROJECT_DIR$/../tacticals-api-server/tacticals-api-server/bin/ExportRelease/net8.0" web="/" />
           </mappings>
         </serverdata>
       </paths>
