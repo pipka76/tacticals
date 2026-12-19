@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bbw2d75pcjf5b"
-path="res://.godot/imported/EArtilleryIcon.drawio.svg-00a04e6e92c8e9f7e0e4c4b3dbe2b0bd.ctex"
+uid="uid://cw7kwq4uftio"
+path="res://.godot/imported/CheckOff.svg-3f80604ec417509157406163881283e0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/UI/EArtilleryIcon.drawio.svg"
-dest_files=["res://.godot/imported/EArtilleryIcon.drawio.svg-00a04e6e92c8e9f7e0e4c4b3dbe2b0bd.ctex"]
+source_file="res://Assets/UI/Menu/CheckOff.svg"
+dest_files=["res://.godot/imported/CheckOff.svg-3f80604ec417509157406163881283e0.ctex"]
 
 [params]
 

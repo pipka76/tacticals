@@ -1,14 +1,9 @@
 [gd_scene format=3 uid="uid://bertea36m5op7"]
 
 [ext_resource type="Script" path="res://Code/UI/StartMenu.cs" id="1_uasv6"]
-[ext_resource type="Texture2D" uid="uid://byr057x0qdp4y" path="res://Assets/UI/BattleButton.png" id="1_ypqbx"]
-[ext_resource type="Texture2D" uid="uid://qoak4lk6gll3" path="res://Assets/UI/ClassicModeButton.png" id="2_nmiks"]
-[ext_resource type="Texture2D" uid="uid://ctq5wyt0c5v4m" path="res://Assets/UI/TrainDefenceButton.png" id="3_f802u"]
+[ext_resource type="Theme" path="res://Assets/UI/Theme/FieldTabs.tres" id="2_theme"]
 [ext_resource type="ButtonGroup" uid="uid://cr2j138gqsqey" path="res://Scenes/Menus/GameModeGroup.tres" id="3_kpkjo"]
-[ext_resource type="Texture2D" uid="uid://61ibieek6vqj" path="res://Assets/UI/PressedClassicModeButton.png" id="4_13r7w"]
-[ext_resource type="Texture2D" uid="uid://cps051xusyiqx" path="res://Assets/UI/PressedTrainDefenceButton.png" id="6_47n7a"]
-[ext_resource type="Texture2D" uid="uid://dmc7mwm2qxmus" path="res://Assets/UI/HamburgerMenuButton.png" id="7_we17s"]
-[ext_resource type="Texture2D" uid="uid://b1xtn5b02yner" path="res://Assets/UI/BackButton.png" id="22_vcxan"]
+[ext_resource type="Texture2D" path="res://Assets/UI/Menu/Arrow.svg" id="5_arrow"]
 [ext_resource type="PackedScene" uid="uid://c447kwkb1m2ks" path="res://Scenes/Menus/ProfileMenu.tscn" id="25_2mqdi"]
 [ext_resource type="PackedScene" uid="uid://dsd5vlsrknp3t" path="res://Scenes/Menus/OptionsMenu.tscn" id="26_vq855"]
 [ext_resource type="PackedScene" uid="uid://bh0dy7bnvlx7l" path="res://Scenes/Menus/LeaderboardMenu.tscn" id="27_cv53x"]
@@ -21,136 +16,104 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("2_theme")
 script = ExtResource("1_uasv6")
 
-[node name="StartMenuContents" type="MarginContainer" parent="."]
+[node name="Home" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 20
+mouse_filter = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="StartMenuContents"]
-layout_mode = 2
+[node name="Column" type="VBoxContainer" parent="Home"]
+layout_mode = 1
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -640.0
+offset_top = 118.0
+offset_right = -40.0
+offset_bottom = -32.0
+grow_horizontal = 0
+grow_vertical = 2
+theme_override_constants/separation = 18
 
-[node name="TopMarginContainer" type="MarginContainer" parent="StartMenuContents/VBoxContainer"]
-custom_minimum_size = Vector2(0, 200)
+[node name="ModePanel" type="PanelContainer" parent="Home/Column"]
 layout_mode = 2
+theme_type_variation = &"GlassPanel"
 
-[node name="CenterContainer" type="CenterContainer" parent="StartMenuContents/VBoxContainer/TopMarginContainer"]
+[node name="Row" type="HBoxContainer" parent="Home/Column/ModePanel"]
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 4
+theme_override_constants/separation = 18
 
-[node name="TopMenu" type="VBoxContainer" parent="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer"]
+[node name="Label" type="Label" parent="Home/Column/ModePanel/Row"]
 layout_mode = 2
+theme_type_variation = &"SectionLabel"
+text = "MODE"
 
-[node name="btnGotoBattle" type="TextureButton" parent="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu"]
+[node name="Segment" type="PanelContainer" parent="Home/Column/ModePanel/Row"]
 layout_mode = 2
-size_flags_horizontal = 4
-texture_normal = ExtResource("1_ypqbx")
+size_flags_horizontal = 3
+theme_type_variation = &"SegmentPanel"
 
-[node name="HBoxContainer" type="HBoxContainer" parent="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu"]
+[node name="Buttons" type="HBoxContainer" parent="Home/Column/ModePanel/Row/Segment"]
 layout_mode = 2
-size_flags_horizontal = 4
+theme_override_constants/separation = 5
 
-[node name="btnClassicMode" type="TextureButton" parent="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu/HBoxContainer"]
-custom_minimum_size = Vector2(350, 100)
+[node name="btnClassicMode" type="Button" parent="Home/Column/ModePanel/Row/Segment/Buttons"]
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 3
 toggle_mode = true
 button_pressed = true
 button_group = ExtResource("3_kpkjo")
-texture_normal = ExtResource("2_nmiks")
-texture_pressed = ExtResource("4_13r7w")
+text = "Classic"
 
-[node name="btnTrainDefence" type="TextureButton" parent="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu/HBoxContainer"]
-custom_minimum_size = Vector2(350, 100)
+[node name="btnTrainDefence" type="Button" parent="Home/Column/ModePanel/Row/Segment/Buttons"]
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 3
 toggle_mode = true
 button_group = ExtResource("3_kpkjo")
-texture_normal = ExtResource("3_f802u")
-texture_pressed = ExtResource("6_47n7a")
+text = "Train defence"
 
-[node name="Hamburger" type="TextureButton" parent="StartMenuContents/VBoxContainer/TopMarginContainer"]
-custom_minimum_size = Vector2(200, 200)
+[node name="Spacer" type="Control" parent="Home/Column"]
 layout_mode = 2
-size_flags_horizontal = 0
-size_flags_vertical = 0
-texture_normal = ExtResource("7_we17s")
+size_flags_vertical = 3
+mouse_filter = 2
 
-[node name="btnLoginLogout" type="Button" parent="StartMenuContents/VBoxContainer/TopMarginContainer"]
+[node name="btnGotoBattle" type="Button" parent="Home/Column"]
+custom_minimum_size = Vector2(0, 92)
 layout_mode = 2
-size_flags_horizontal = 8
-size_flags_vertical = 0
-theme_override_font_sizes/font_size = 24
-text = "LOGIN/REGISTER"
-
-[node name="PopupMenu" type="HBoxContainer" parent="StartMenuContents"]
-visible = false
-layout_mode = 2
-
-[node name="VBoxContainer2" type="VBoxContainer" parent="StartMenuContents/PopupMenu"]
-custom_minimum_size = Vector2(300, 500)
-layout_mode = 2
-size_flags_horizontal = 0
-size_flags_vertical = 0
-
-[node name="Profile" type="Button" parent="StartMenuContents/PopupMenu/VBoxContainer2"]
-custom_minimum_size = Vector2(300, 100)
-layout_mode = 2
-text = "PROFILE"
-
-[node name="Options" type="Button" parent="StartMenuContents/PopupMenu/VBoxContainer2"]
-custom_minimum_size = Vector2(300, 100)
-layout_mode = 2
-text = "OPTIONS"
-
-[node name="Leaderboard" type="Button" parent="StartMenuContents/PopupMenu/VBoxContainer2"]
-custom_minimum_size = Vector2(300, 100)
-layout_mode = 2
-text = "LEADERBOARD"
-
-[node name="Battlelog" type="Button" parent="StartMenuContents/PopupMenu/VBoxContainer2"]
-custom_minimum_size = Vector2(300, 100)
-layout_mode = 2
-text = "BATTLELOG"
-
-[node name="Quit" type="Button" parent="StartMenuContents/PopupMenu/VBoxContainer2"]
-custom_minimum_size = Vector2(300, 100)
-layout_mode = 2
-text = "QUIT"
-
-[node name="Back" type="TextureButton" parent="StartMenuContents/PopupMenu"]
-layout_mode = 2
-texture_normal = ExtResource("22_vcxan")
+theme_type_variation = &"BigButton"
+text = "TO BATTLE"
+icon = ExtResource("5_arrow")
+icon_alignment = 2
+theme_override_constants/icon_max_width = 30
 
 [node name="ProfileMenu" parent="." instance=ExtResource("25_2mqdi")]
 visible = false
 layout_mode = 1
+offset_top = 88.0
 
 [node name="OptionsMenu" parent="." instance=ExtResource("26_vq855")]
 visible = false
 layout_mode = 1
+offset_top = 88.0
 
 [node name="LeaderboardMenu" parent="." instance=ExtResource("27_cv53x")]
 visible = false
 layout_mode = 1
+offset_top = 88.0
 
 [node name="LoginMenu" parent="." instance=ExtResource("28_ifjwx")]
 visible = false
 layout_mode = 1
+offset_top = 88.0
 
-[connection signal="pressed" from="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu/btnGotoBattle" to="." method="OnBattlePressed"]
-[connection signal="toggled" from="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu/HBoxContainer/btnClassicMode" to="." method="OnClassicMode"]
-[connection signal="toggled" from="StartMenuContents/VBoxContainer/TopMarginContainer/CenterContainer/TopMenu/HBoxContainer/btnTrainDefence" to="." method="OnTrainMode"]
-[connection signal="pressed" from="StartMenuContents/VBoxContainer/TopMarginContainer/Hamburger" to="." method="OnShowPopupMenu"]
-[connection signal="pressed" from="StartMenuContents/VBoxContainer/TopMarginContainer/btnLoginLogout" to="." method="OnLoginRegisterPressed"]
-[connection signal="pressed" from="StartMenuContents/PopupMenu/VBoxContainer2/Options" to="." method="OnOptionsPressed"]
-[connection signal="pressed" from="StartMenuContents/PopupMenu/Back" to="." method="OnHidePopupMenu"]
+[connection signal="pressed" from="Home/Column/btnGotoBattle" to="." method="OnBattlePressed"]
+[connection signal="toggled" from="Home/Column/ModePanel/Row/Segment/Buttons/btnClassicMode" to="." method="OnClassicMode"]
+[connection signal="toggled" from="Home/Column/ModePanel/Row/Segment/Buttons/btnTrainDefence" to="." method="OnTrainMode"]

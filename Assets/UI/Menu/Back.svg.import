@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c5e0o6od2u1ti"
-path="res://.godot/imported/ESoldierIcon.drawio.svg-541d652ab6f555a0a5c37e4cc088f3ca.ctex"
+uid="uid://xvlipp68apxd"
+path="res://.godot/imported/Back.svg-65c051064ce0e1b8edfa80a884055772.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/UI/ESoldierIcon.drawio.svg"
-dest_files=["res://.godot/imported/ESoldierIcon.drawio.svg-541d652ab6f555a0a5c37e4cc088f3ca.ctex"]
+source_file="res://Assets/UI/Menu/Back.svg"
+dest_files=["res://.godot/imported/Back.svg-65c051064ce0e1b8edfa80a884055772.ctex"]
 
 [params]
 

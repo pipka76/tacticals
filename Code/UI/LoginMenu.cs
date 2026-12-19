@@ -14,10 +14,21 @@ public partial class LoginMenu : Control
     public override void _Ready()
 	{
         _registerMenu = GetNode<Control>("RegisterMenu");
-        _loginError = GetNode<Label>("MarginContainer/VBoxContainer/Error");
-        _email = GetNode<LineEdit>("MarginContainer/VBoxContainer/BottomContainer/EInput");
-        _pwd = GetNode<LineEdit>("MarginContainer/VBoxContainer/BottomContainer/PInput");
-        _rememberMe = GetNode<CheckBox>("MarginContainer/VBoxContainer/RememberMe");
+        // Register takes the login panel's place over the same dimmed screen, and gives it back.
+        var loginPanel = GetNode<Control>("Center");
+        _registerMenu.VisibilityChanged += () => loginPanel.Visible = !_registerMenu.Visible;
+        _loginError = GetNode<Label>("Center/Panel/VBox/Error");
+        _email = GetNode<LineEdit>("Center/Panel/VBox/EInput");
+        _pwd = GetNode<LineEdit>("Center/Panel/VBox/PInput");
+        _rememberMe = GetNode<CheckBox>("Center/Panel/VBox/RememberMe");
+        // Each time the dialog opens: no stale error, the cursor ready in the first empty field.
+        this.VisibilityChanged += () =>
+        {
+            if (!this.Visible)
+                return;
+            _loginError.Text = string.Empty;
+            (_email.Text == string.Empty ? _email : _pwd).GrabFocus();
+        };
     }
 
     /// <summary>
@@ -48,6 +59,9 @@ public partial class LoginMenu : Control
         }
     }
 
+    // Enter in the password field logs in, like the button.
+    private void OnPasswordSubmitted(string _) => OnLoginPressed();
+
     private void OnRegisterPressed()
     {
         _registerMenu.Visible = true;
@@ -55,6 +69,7 @@ public partial class LoginMenu : Control
 
     private async void OnLoginPressed()
     {
+        _loginError.Text = string.Empty;
         try
         {
             if (await BattleServer.Current.LoginProfile(new UProfile(string.Empty, _email.Text, _pwd.Text)))

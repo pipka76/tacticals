@@ -151,10 +151,14 @@ public partial class Main3d : Node
 		switch (target)
 		{
 			case NAVIGATE_TARGET.STARTMENU:
+				TopBar.Current?.Show();
 				main.Show();
 				main.OnNavigateTo(context);
 				break;
 			case NAVIGATE_TARGET.LOBBYMENU:
+				// The tab bar shows outside a battle's flow only: its tabs would leave the battle behind.
+				TopBar.Current?.Show();
+				TopBar.Current?.SetActive(StartMenu.Page.Home);
 				lobby.Show();
 				lobby.OnNavigateTo(context);
 				break;

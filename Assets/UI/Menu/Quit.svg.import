@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://j7vqst2bypmu"
-path="res://.godot/imported/ArtilleryIcon.drawio.svg-154edca39ffa139d89bd5d77ea869192.ctex"
+uid="uid://jf5abgit36a7"
+path="res://.godot/imported/Quit.svg-08b3c1b7746d3e36d6c80fb5828cdab8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/UI/ArtilleryIcon.drawio.svg"
-dest_files=["res://.godot/imported/ArtilleryIcon.drawio.svg-154edca39ffa139d89bd5d77ea869192.ctex"]
+source_file="res://Assets/UI/Menu/Quit.svg"
+dest_files=["res://.godot/imported/Quit.svg-08b3c1b7746d3e36d6c80fb5828cdab8.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

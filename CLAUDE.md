@@ -15,13 +15,13 @@ The `.csproj` has a `ProjectReference` to `../tacticals-api-server/tactical-api-
 dotnet build tacticals.csproj
 
 # Run the client (--api= overrides BattleServer's hardcoded API address, e.g. for a local test API)
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path . -- --api=http://127.0.0.1:6000/
+"/Applications/Godot_mono 4.app/Contents/MacOS/Godot" --path . -- --api=http://127.0.0.1:6000/
 
 # Run the client without logging in (Battle skips the login check; use the lobby's local Demo / Campain Demo)
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path . -- --offline
+"/Applications/Godot_mono 4.app/Contents/MacOS/Godot" --path . -- --offline
 
 # Run a dedicated server (headless auto-starts the ENet server; see Main3d._Ready)
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path . --headless -- --port=20000 --join-timeout=600
+"/Applications/Godot_mono 4.app/Contents/MacOS/Godot" --path . --headless -- --port=20000 --join-timeout=600
 ```
 
 There is no test suite, linter, or CI. Verification is by running the game.
@@ -34,7 +34,9 @@ There is no test suite, linter, or CI. Verification is by running the game.
 
 `Main3d.NavigateTo(NAVIGATE_TARGET, NavigateContext)` shows one of the menu nodes under `CanvasLayer` and hides the rest (`HideMenus()` hides them all) — they are all instanced siblings, never swapped scenes. State that has to survive from menu to menu (battle id, owner flag, army layout) lives in `Main3d.Current.Session` (`ClientSession`), not in `NavigateContext`. `Main3d.StartGame(scenePath, map = null)` swaps the level under the `Map` node and calls `IGameMap.LoadLevel(map)` when given a map, `GenerateLevel()` otherwise.
 
-Battle flow through the menus: **StartMenu** (Battle requires login) → **LobbyMenu** (list/create/join on the API) → **BattleMenu** (polls `battle/get` every 1s; ready toggles; owner's Start once all are ready) → **PrepareForBattleMenu** (owner calls `battle/start`, others `battle/endpoint`; connects to the game server, shows the minimap of the map it sends; once it is in, the army grid shows and Deploy sends that army and locks the grid) → level built on `BattleNetwork.BeginBattle`. Any failure goes back to the lobby with a message. The lobby's Demo goes through PrepareForBattle too (`DEMO_COMMAND`): no server, the map is generated there, and Deploy builds the Plains level from it and spawns the picked army with `Plains.SpawnArmy` (`ClientSession.DemoArmyPicked` makes `Player` skip its test soldiers; the red test enemies still come). Campain Demo starts directly, as before. The army grid is the `ArmyGrid` scene in PrepareForBattle, drawn in code with the in-game icons (minimap units, `Assets/UI/Crates`); its catalog (`ArmyGrid.Catalog`) holds the units and crates that can be picked, and its layout is remembered for the next battle as a string in `ClientSession.ArmyLayout` (`GetLayout`/`SetLayout`; `UnitType` values are what saved layouts carry), and `ToArmySetup` is what Deploy sends.
+Menu look ("Field Tabs"): the menus set `theme = Assets/UI/Theme/FieldTabs.tres` on their root (not project-wide, so the battle HUD keeps its own look): sand / white panels / olive accent, square corners, a dark green stripe on the left edge of every control; type variations `PrimaryButton`, `BigButton`, `TabButton`, `GlassPanel`, `RowPanel`, `TitleLabel`, `MutedLabel`, `SectionLabel`, `ErrorLabel`… Icons for menu buttons are white SVGs in `Assets/UI/Menu` (tinted by the theme). `TopBar` (`TopBar.Current`, last child of `CanvasLayer`) is the tab bar (Battle / Profile / Ranks / Battlelog, account, Options, Quit); `NavigateTo` shows it on StartMenu and LobbyMenu only. The pages behind the tabs are StartMenu children switched by `StartMenu.ShowPage(Page)`. The menus float over the live 3D `MenuBackground`, whose script animates it (camera drift, tank turret scan, helicopter flyover).
+
+Battle flow through the menus: **StartMenu** (game mode, To battle; Battle requires login) → **LobbyMenu** (list/create/join on the API) → **BattleMenu** (polls `battle/get` every 1s; ready toggles; owner's Start once all are ready) → **PrepareForBattleMenu** (owner calls `battle/start`, others `battle/endpoint`; connects to the game server, shows the minimap of the map it sends; once it is in, the army grid shows and Deploy sends that army and locks the grid) → level built on `BattleNetwork.BeginBattle`. Any failure goes back to the lobby with a message. The lobby's Demo goes through PrepareForBattle too (`DEMO_COMMAND`): no server, the map is generated there, and Deploy builds the Plains level from it and spawns the picked army with `Plains.SpawnArmy` (`ClientSession.DemoArmyPicked` makes `Player` skip its test soldiers; the red test enemies still come). Campain Demo starts directly, as before. The army grid is the `ArmyGrid` scene in PrepareForBattle only (its box colours and stripe are exports, set to the menu look there), drawn in code with the in-game icons (minimap units, `Assets/UI/Crates`); its catalog (`ArmyGrid.Catalog`) holds the units and crates that can be picked, and its layout is remembered for the next battle as a string in `ClientSession.ArmyLayout` (`GetLayout`/`SetLayout`; `UnitType` values are what saved layouts carry), and `ToArmySetup` is what Deploy sends.
 
 ### Maps
 
@@ -51,7 +53,7 @@ In multiplayer the game server generates the map once, packs it (`MapGenerator.P
 
 ```
 CharacterBody3D → TeamEntity → MovableTeamEntity → Soldier / Tank / Heli / Artillery
-                   TeamEntity → Crate, SmallTower (static)
+				   TeamEntity → Crate, SmallTower (static)
 ```
 
 `TeamEntity` owns membership (`TeamMembership`), passengers (`IPassengers`), damage, and terrain raycasting. `MovableTeamEntity` adds movement, flocking separation, and patrol checkpoints.
