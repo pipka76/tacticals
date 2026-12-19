@@ -79,6 +79,48 @@ public partial class Spotting : Node
 		_ => null,
 	};
 
+	/// <summary>
+	/// Whether someone of <paramref name="team"/> is seeing <paramref name="enemy"/> right now (a live
+	/// Spotted mark, not a Lost one). Server / offline only - where units pick their targets. Lets a
+	/// unit go for an enemy it can't see itself (behind it) but a teammate does, within its own radius.
+	/// </summary>
+	public bool IsSpotted(TeamMembership team, TeamEntity enemy)
+	{
+		return enemy != null
+			&& _knowledge.TryGetValue(team, out var known)
+			&& known.Marks.TryGetValue(enemy.GetInstanceId(), out var mark)
+			&& mark.State == MarkState.Spotted;
+	}
+
+	/// <summary>
+	/// The nearest enemy someone of <paramref name="team"/> is seeing right now (a live Spotted mark)
+	/// within <paramref name="radiusOf"/>(enemy) of <paramref name="from"/>, or null. Server / offline
+	/// only. A unit may turn towards it without seeing it itself - it can't tell whether it would be
+	/// in its own sight - but it fires only at what it sees (or at a spotted enemy in its own sight).
+	/// </summary>
+	public TeamEntity NearestSpotted(TeamMembership team, Vector3 from, System.Func<TeamEntity, float> radiusOf)
+	{
+		if (!_knowledge.TryGetValue(team, out var known))
+			return null;
+
+		TeamEntity best = null;
+		float bestD2 = float.PositiveInfinity;
+		foreach (var (id, mark) in known.Marks)
+		{
+			if (mark.State != MarkState.Spotted)
+				continue;
+			if (GodotObject.InstanceFromId(id) is not TeamEntity enemy || !GodotObject.IsInstanceValid(enemy))
+				continue;
+			float d2 = from.DistanceSquaredTo(enemy.GlobalPosition);
+			float r = radiusOf(enemy);
+			if (d2 > r * r || d2 >= bestD2)
+				continue;
+			best = enemy;
+			bestD2 = d2;
+		}
+		return best;
+	}
+
 	/// <summary>The enemy marks <paramref name="team"/> knows of, with ages up to date.</summary>
 	public IReadOnlyList<EnemyMark> MarksFor(TeamMembership team)
 	{

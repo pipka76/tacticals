@@ -89,6 +89,10 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     private bool _opened;
 
     private TeamEntity _target;
+
+    /// <summary>A teammate's spotted enemy the gun swings towards while it has no target of its own.</summary>
+
+    private TeamEntity _alertTarget;
     /// <summary>The barrel's elevation, radians, nose up positive. The Elevation node shows it.</summary>
     private float _pitch;
     /// <summary>Tilts the barrel, belt and muzzle up and down; under the Gun so it goes round with it.</summary>
@@ -255,6 +259,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             _awareT = AWARE_CHECK_INTERVAL;
             if (!IsValidTarget(_target))
                 _target = FindTarget();
+            // Nothing in its own sight: a teammate's spotted enemy in reach still swings the gun
+            // round - the gunner can't know it is hidden from him - though he only fires at a target.
+            _alertTarget = _target == null && !HoldFire
+                ? Spotting.Current?.NearestSpotted(_teamMembership, Muzzle, e => IsAircraft(e) ? AIR_RANGE : RANGE)
+                : null;
         }
 
         Vector3? lead = null;
@@ -264,6 +273,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             lead = LeadPoint(_target);
             TraverseTowards(lead.Value, delta);
         }
+        else if (_alertTarget != null && GodotObject.IsInstanceValid(_alertTarget))
+            TraverseTowards(_alertTarget.GlobalPosition + Vector3.Up * 1.2f, delta);
 
         // A burst always runs out, target or not - it is only the aim that follows the target.
         if (_roundsLeft > 0)
@@ -293,16 +304,23 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     private void CeaseFire()
     {
         _target = null;
+        _alertTarget = null;
         _roundsLeft = 0;
     }
 
-    /// <summary>Nearest enemy the gunner can see within the spotting arc off the barrel.</summary>
+    /// <summary>
+    /// Nearest enemy the gunner knows of: one he sees within the spotting arc off the barrel, or one
+    /// his team is spotting right now (Spotting.IsSpotted) - the gun swings round onto it. Either
+    /// way within the gun's range and in sight from the muzzle (IsValidTarget).
+    /// </summary>
     private TeamEntity FindTarget()
     {
         if (HoldFire)
             return null;
         return Sight.FindNearest(this, Muzzle, AIR_RANGE, e =>
-            e != this && e != Gunner && InArc(e.GlobalPosition) && IsValidTarget(e));
+            e != this && e != Gunner
+            && (InArc(e.GlobalPosition) || (Spotting.Current?.IsSpotted(_teamMembership, e) ?? false))
+            && IsValidTarget(e));
     }
 
     /// <summary>

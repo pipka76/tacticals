@@ -1059,7 +1059,6 @@ public partial class Soldier : MovableTeamEntity
 		var forward = new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
 		var exclude = new Godot.Collections.Array<Rid> { GetRid() };
 		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SOLDIER_FOV, AWARE_RADIUS, exclude);
-		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, 360f, ALERT_RADIUS, exclude);
 
 		// The binoculars: from synced state (NetState, rotation, NetEyeAngle), along his eyes.
 		if (IsInState(TeamEntityStates.SPOT))

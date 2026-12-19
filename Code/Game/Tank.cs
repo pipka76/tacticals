@@ -33,6 +33,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float AWARE_CHECK_INTERVAL = 0.2f;
     private double _awareT = 0.0;
     private TeamEntity _enemyTarget;
+    /// <summary>An enemy a teammate spots near (Spotting.NearestSpotted) that the idle tank turns towards.</summary>
+    private TeamEntity _alertTarget;
     /// <summary>Reload countdown: the gun fires again once it is down to zero.</summary>
     private double _attackT = 0.0;
 	private const float TURRET_SPEED = 40.0f; // deg per second
@@ -228,12 +230,27 @@ public partial class Tank : MovableTeamEntity, IPassengers
         }
 
         var target = _enemyTarget.GlobalPosition;
+        float diff = TurnTowards(target, delta, out float step);
+
+        if (Mathf.Abs(diff) > step + Mathf.DegToRad(AIM_TOLERANCE) || _attackT > 0.0)
+            return;
+
+        FireShell(target);
+        _attackT = RELOAD_TIME;
+    }
+
+    /// <summary>
+    /// Swings the hull towards <paramref name="target"/> at TURRET_SPEED, laid on the slope. Returns
+    /// how far it was off before this step (radians, signed) and the step it may take.
+    /// </summary>
+    private float TurnTowards(Vector3 target, double delta, out float step)
+    {
         var facing = GlobalBasis.Orthonormalized() * Vector3.Forward;
         var current = Mathf.Atan2(-facing.X, -facing.Z);
         var wanted = Mathf.Atan2(-(target.X - GlobalPosition.X), -(target.Z - GlobalPosition.Z));
         var diff = Mathf.AngleDifference(current, wanted);
 
-        float step = Mathf.DegToRad(TURRET_SPEED) * (float)delta;
+        step = Mathf.DegToRad(TURRET_SPEED) * (float)delta;
         var turn = Mathf.Abs(diff) <= step ? diff : Mathf.Sign(diff) * step;
         if (Mathf.Abs(turn) > 0f && RaycastToTerrain(out _, out var n))
         {
@@ -246,12 +263,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
                 dir.Y = -(dir.X * nn.X + dir.Z * nn.Z) / nn.Y;
             GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(dir.Normalized(), nn, 1f)), GlobalTransform.Origin);
         }
-
-        if (Mathf.Abs(diff) > step + Mathf.DegToRad(AIM_TOLERANCE) || _attackT > 0.0)
-            return;
-
-        FireShell(target);
-        _attackT = RELOAD_TIME;
+        return diff;
     }
 
     private void DropTarget()
@@ -344,6 +356,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
 			// Too close for the gun: the shell would burst on the tank too.
 			if (!InRange(entity.GlobalPosition))
+				continue;
+
+			// Only what it knows of: in the crew's cones (front, or the commander's sweep with the
+			// full crew), or spotted right now by a teammate - within the gun's reach (InRange above).
+			// Once picked, it keeps the target while it turns onto it (HandleAttack drops it on lost sight).
+			if (!SightCovers(entity.GlobalPosition) && !(Spotting.Current?.IsSpotted(_teamMembership, entity) ?? false))
 				continue;
 
 			// Filter enemies
@@ -478,12 +496,22 @@ public partial class Tank : MovableTeamEntity, IPassengers
 		    var enemy = FindVisibleEnemy(AWARE_RADIUS);
 		    if (enemy != null)
 		    {
+			    _alertTarget = null;
 			    _enemyTarget = enemy as TeamEntity;
 			    SetNewState(TeamEntityStates.ATTACK);
 			    return;
 		    }
+
+		    // Spotted by a teammate but not in our own sight (a hill or a house between): the crew
+		    // turns that way anyway - they can't know it is hidden - but there is nothing to shoot.
+		    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, _ => MAX_RANGE);
 	    }
-		
+	    if (IsMemberOf(TeamMembership.NEUTRAL) || HoldFire)
+		    _alertTarget = null;
+
+	    if (_alertTarget != null && GodotObject.IsInstanceValid(_alertTarget) && !HasPendingStates)
+		    TurnTowards(_alertTarget.GlobalPosition, delta, out _);
+
 	    TransitionToNextState();
     }
 
