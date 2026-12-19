@@ -3,6 +3,13 @@ using Godot;
 
 namespace tacticals.Code.Game;
 
+/// <summary>What an explosive looks like in flight.</summary>
+public enum ProjectileModel
+{
+    Grenade,
+    Shell
+}
+
 public struct Projectile
 {
     public Vector3 Pos;
@@ -15,8 +22,8 @@ public struct Projectile
     public Godot.Collections.Array<Rid>? ExtraExclude; // optional: more bodies the shot flies through (the shooter's own colliders)
     public TeamEntity Shooter; // optional: for attribution
 
-    public Node3D? Visual;     // optional: something to see while it flies, moved with it and freed when it ends
-    public float VisualRadius; // size of an explosive's ball in flight; 0 = grenade size
+    public Node3D? Visual;          // optional: something to see while it flies, moved with it and freed when it ends
+    public ProjectileModel Model;   // the model an explosive (BlastRadius > 0) flies as
 
     // Network: the game server numbers each shot and sends it to the players, who fly a cosmetic
     // copy (no hits, no damage) until the server tells them where it ended.
@@ -98,7 +105,7 @@ public partial class ProjectileManager : Node3D
             p.Id = ++_nextId;
             _projs.Add(p);
             foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
-                RpcId(peer, nameof(RemoteSpawn), p.Id, p.Pos, p.Vel, p.Life, p.BlastRadius);
+                RpcId(peer, nameof(RemoteSpawn), p.Id, p.Pos, p.Vel, p.Life, p.BlastRadius, (int)p.Model);
             return;
         }
 
@@ -110,12 +117,12 @@ public partial class ProjectileManager : Node3D
         if (DrawTrails)
             EnsureTrailInitialized(ref p);
         if (p.BlastRadius > 0f)
-            p.Visual = CreateGrenadeVisual(p.Pos, p.VisualRadius > 0f ? p.VisualRadius : 0.12f);
+            p.Visual = CreateVisual(p.Model, p.Pos, p.Vel);
         _projs.Add(p);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
-    private void RemoteSpawn(int id, Vector3 pos, Vector3 vel, float life, float blastRadius)
+    private void RemoteSpawn(int id, Vector3 pos, Vector3 vel, float life, float blastRadius, int model)
     {
         AddLocal(new Projectile
         {
@@ -124,7 +131,8 @@ public partial class ProjectileManager : Node3D
             Pos = pos,
             Vel = vel,
             Life = life,
-            BlastRadius = blastRadius
+            BlastRadius = blastRadius,
+            Model = (ProjectileModel)model
         });
     }
 
@@ -164,17 +172,65 @@ public partial class ProjectileManager : Node3D
             RpcId(peer, nameof(RemoteEnd), p.Id, at);
     }
 
-    /// <summary>Placeholder look of an explosive in flight: a dark green ball.</summary>
-    private MeshInstance3D CreateGrenadeVisual(Vector3 pos, float radius)
+    private const string GRENADE_BODY_SCENE = "res://Assets/Game/GranadeBody-col.glb";
+    private const string GRENADE_PIN_SCENE = "res://Assets/Game/GranadePinOff.glb";
+    private const string SHELL_SCENE = "res://Assets/Game/Shell-col.glb";
+    /// <summary>The shell model stands on its base; this brings its middle onto the projectile's point.</summary>
+    private const float SHELL_CENTER = 0.28f;
+    /// <summary>How fast a thrown grenade tumbles, radians per second.</summary>
+    private const float GRENADE_SPIN = 12f;
+
+    private PackedScene? _grenadeBody, _grenadePin, _shell;
+
+    /// <summary>Look of an explosive in flight: a thrown grenade (pin out) or a shell, nose along its flight.</summary>
+    private Node3D CreateVisual(ProjectileModel model, Vector3 pos, Vector3 vel)
     {
-        var visual = new MeshInstance3D
+        var visual = new Node3D();
+        if (model == ProjectileModel.Shell)
         {
-            Mesh = new SphereMesh { Radius = radius, Height = radius * 2f },
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.3f, 0.15f) }
-        };
+            _shell ??= GD.Load<PackedScene>(SHELL_SCENE);
+            var shell = _shell.Instantiate<Node3D>();
+            shell.Position = Vector3.Down * SHELL_CENTER;
+            visual.AddChild(shell);
+        }
+        else
+        {
+            _grenadeBody ??= GD.Load<PackedScene>(GRENADE_BODY_SCENE);
+            _grenadePin ??= GD.Load<PackedScene>(GRENADE_PIN_SCENE);
+            visual.AddChild(_grenadeBody.Instantiate());
+            visual.AddChild(_grenadePin.Instantiate());
+        }
         AddChild(visual);
         visual.GlobalPosition = pos;
+        if (model == ProjectileModel.Shell)
+            PointAlong(visual, vel);
         return visual;
+    }
+
+    /// <summary>Moves an explosive's model to <paramref name="to"/>: a shell keeps its nose on the flight path, a grenade tumbles.</summary>
+    private static void MoveVisual(in Projectile p, Vector3 to, float dt)
+    {
+        if (p.Visual == null) return;
+        p.Visual.GlobalPosition = to;
+        if (p.Model == ProjectileModel.Shell)
+        {
+            PointAlong(p.Visual, p.Vel);
+            return;
+        }
+        var axis = p.Vel.Cross(Vector3.Up);
+        if (axis.LengthSquared() > 0.0001f)
+            p.Visual.Rotate(axis.Normalized(), GRENADE_SPIN * dt);
+    }
+
+    /// <summary>Turns the model's up axis (the shell's nose) along <paramref name="dir"/>.</summary>
+    private static void PointAlong(Node3D visual, Vector3 dir)
+    {
+        if (dir.LengthSquared() < 0.0001f) return;
+        dir = dir.Normalized();
+        var side = dir.Cross(Vector3.Up);
+        if (side.LengthSquared() < 0.0001f) side = Vector3.Right;
+        side = side.Normalized();
+        visual.GlobalBasis = new Basis(side, dir, side.Cross(dir));
     }
 
     private void RemoveProjectile(int i)
@@ -249,8 +305,7 @@ public partial class ProjectileManager : Node3D
                 if (drawTrails)
                     PushTrailPoint(ref p, to);
                 p.Pos = to;
-                if (p.Visual != null)
-                    p.Visual.GlobalPosition = to;
+                MoveVisual(p, to, dt);
                 _projs[i] = p;
                 continue;
             }
@@ -283,8 +338,7 @@ public partial class ProjectileManager : Node3D
                 PushTrailPoint(ref p, to);
 
             p.Pos = to;
-            if (p.Visual != null)
-                p.Visual.GlobalPosition = to;
+            MoveVisual(p, to, dt);
             _projs[i] = p;
         }
 

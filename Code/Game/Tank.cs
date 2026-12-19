@@ -45,7 +45,6 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float SHELL_FUSE = 8f;
     private const float SHELL_RADIUS = 7f;
     private const int SHELL_DAMAGE = 140;
-    private const float SHELL_VISUAL_RADIUS = 0.3f;
     /// <summary>Shells land inside a disc of this share of the distance, never less than <see cref="MIN_SCATTER"/> metres.</summary>
     private const float SHELL_SCATTER = 0.06f;
     private const float MIN_SCATTER = 1.5f;
@@ -209,7 +208,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
             Life = SHELL_FUSE,
             Damage = SHELL_DAMAGE,
             BlastRadius = SHELL_RADIUS,
-            VisualRadius = SHELL_VISUAL_RADIUS
+            Model = ProjectileModel.Shell
         });
     }
 

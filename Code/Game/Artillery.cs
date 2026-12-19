@@ -278,7 +278,8 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             ExtraExclude = _ownTerrainColliders,
             Life = SHELL_FUSE,
             Damage = SHELL_DAMAGE,
-            BlastRadius = SHELL_RADIUS
+            BlastRadius = SHELL_RADIUS,
+            Model = ProjectileModel.Shell
         });
     }
 
