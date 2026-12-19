@@ -13,6 +13,11 @@ uniform float grass_bend_amount = 1.0;
 uniform float sway_back : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform float light_steps = 3.0;
 
+#include "res://Assets/Maps/Nature/terrain_bands.gdshaderinc"
+// 1 on the level's grass (Plains): tufts take the colour of the height band they stand in, like
+// the ground. 0 (the menu background) keeps grass_color.
+uniform float band_strength = 0.0;
+
 varying vec3 node_pos_view;
 varying vec3 node_pos_world;
 
@@ -68,7 +73,8 @@ void fragment() {
 	noise = (noise + 2.5) / 3.5;
 	noise = ceil(noise * 5.0) / 5.0;
 
-	ALBEDO = grass_color.rgb * noise;
+	vec3 color = mix(grass_color.rgb, band_tint(node_pos_world.y, grass_color.rgb), band_strength);
+	ALBEDO = color * noise;
 	ALPHA = texture(grass_alpha, UV).r;
 	ALPHA_SCISSOR_THRESHOLD = 0.75;
 

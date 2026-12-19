@@ -16,13 +16,14 @@ public static class Minimap
     /// <summary>Sea ring around the map, in pixels (sand beach included).</summary>
     private const int Margin = 16;
     private const int BeachPixels = 3;
-    private const int Bands = 7;
+    /// <summary>Height bands the map's height range is split into, here and on the level's ground (Plains).</summary>
+    public const int Bands = 7;
     /// <summary>Width of the shadow lip on a step / of a forest's shadow, in pixels.</summary>
     private const int Lip = 2;
 
     // Sampled from the game's materials: ground, tree crowns (lit / tier underside),
     // water.gdshader shallow colour, OceanBorder sand, the sea as rendered.
-    private static readonly Color[] BandColors =
+    public static readonly Color[] BandColors =
     {
         new("#5c9e45"), new("#6ba64a"), new("#7eab52"), new("#93ae5c"),
         new("#a8ad68"), new("#b9aa7a"), new("#cbc2a6"),
@@ -48,29 +49,66 @@ public static class Minimap
     /// </summary>
     public static float MapInset(MapBlock[][] map) => (float)Margin / (map.Length * BlockPixels + 2 * Margin);
 
+    /// <summary>
+    /// Lowest and highest ground of the map: the range the height bands split. The level's ground
+    /// shader (Plains) bands world heights by it, so the terrain matches the minimap.
+    /// </summary>
+    public static (float Min, float Max) HeightRange(MapBlock[][] map) => HeightRange(Heights(map));
+
+    /// <summary>
+    /// <see cref="BandColors"/> as a Bands×1 texture, for the ground and grass shaders
+    /// (terrain_bands.gdshaderinc): texel i is band i.
+    /// </summary>
+    public static ImageTexture BandTexture()
+    {
+        var image = Image.CreateEmpty(Bands, 1, false, Image.Format.Rgb8);
+        for (int i = 0; i < Bands; i++)
+            image.SetPixel(i, 0, BandColors[i]);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    /// <summary>Ground height of every sub-cell (BIOMEHEATMAPSCALE per block and axis).</summary>
+    private static float[,] Heights(MapBlock[][] map)
+    {
+        const int s = MapConstants.BIOMEHEATMAPSCALE;
+        var heights = new float[map.Length * s, map[0].Length * s];
+        for (int i = 0; i < map.Length; i++)
+            for (int j = 0; j < map[0].Length; j++)
+                FillHeights(map[i][j], i, j, heights);
+        return heights;
+    }
+
+    private static (float Min, float Max) HeightRange(float[,] heights)
+    {
+        float minH = float.MaxValue, maxH = float.MinValue;
+        foreach (var height in heights)
+        {
+            minH = Math.Min(minH, height);
+            maxH = Math.Max(maxH, height);
+        }
+        return (minH, maxH);
+    }
+
     public static Image CreateImage(MapBlock[][] map)
     {
         const int s = MapConstants.BIOMEHEATMAPSCALE;
         int w = map.Length * s;
         int h = map[0].Length * s;
 
-        var heights = new float[w, h];
+        var heights = Heights(map);
+        var (minH, maxH) = HeightRange(heights);
         var forest = new float[w, h];
         var river = new float[w, h];
-        float minH = float.MaxValue, maxH = float.MinValue;
 
         for (int i = 0; i < map.Length; i++)
         {
             for (int j = 0; j < map[0].Length; j++)
             {
                 var block = map[i][j];
-                FillHeights(block, i, j, heights);
-                for (int k = 0; k < s; k++)
-                for (int l = 0; l < s; l++)
+                if (block.BlockType == MapBlockType.RIVER)
                 {
-                    minH = Math.Min(minH, heights[i * s + k, j * s + l]);
-                    maxH = Math.Max(maxH, heights[i * s + k, j * s + l]);
-                    if (block.BlockType == MapBlockType.RIVER)
+                    for (int k = 0; k < s; k++)
+                    for (int l = 0; l < s; l++)
                         river[i * s + k, j * s + l] = 1f;
                 }
 

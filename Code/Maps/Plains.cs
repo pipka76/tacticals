@@ -16,6 +16,11 @@ public partial class Plains : Node3D, IGameMap
 	private MapBlock[][] _map;
 	private PackedScene _grassP, _riverS, _riverT;
 	private FlowFieldManager _mgr = new FlowFieldManager();
+	/// <summary>The ground of every plain block: the minimap's height bands (BandedMaterials).</summary>
+	private ShaderMaterial _groundMaterial;
+	/// <summary>The grass tufts' material with the same bands switched on.</summary>
+	private ShaderMaterial _grassMaterial;
+	private static readonly Shader GroundShader = GD.Load<Shader>("res://Assets/Maps/Nature/terrain_bands.gdshader");
 
 	public FlowFieldManager PathField => _mgr;
 
@@ -359,6 +364,7 @@ public partial class Plains : Node3D, IGameMap
 		// 10k GPU buffers and 10k draw calls for ~48 instances each, which defeats the point.
 		// The headless game server never draws it - and it is millions of tufts.
 		var grassInstances = DisplayServer.GetName() == "headless" ? null : new List<Transform3D>();
+		BandedMaterials(map);
 
 		for (int i = 0; i < map.Length; i++)
 		{
@@ -462,6 +468,36 @@ public partial class Plains : Node3D, IGameMap
 	}
 
 	/// <summary>
+	/// The ground and grass coloured by height like the minimap (Minimap.HeightRange / BandColors,
+	/// terrain_bands.gdshaderinc), so the map on the HUD and the level look alike.
+	/// </summary>
+	private void BandedMaterials(MapBlock[][] map)
+	{
+		var (minH, maxH) = Minimap.HeightRange(map);
+		var bands = Minimap.BandTexture();
+
+		void SetBands(ShaderMaterial material)
+		{
+			material.SetShaderParameter("band_colors", bands);
+			material.SetShaderParameter("band_count", (float)Minimap.Bands);
+			material.SetShaderParameter("height_min", minH);
+			material.SetShaderParameter("height_range", maxH - minH);
+		}
+
+		_groundMaterial = new ShaderMaterial { Shader = GroundShader };
+		_groundMaterial.SetShaderParameter("ground_color", Colors.DarkGreen);
+		SetBands(_groundMaterial);
+
+		// A copy: the menu background draws the same grass mesh with the bands off.
+		_grassMaterial = (_grass3.SurfaceGetMaterial(0) as ShaderMaterial)?.Duplicate() as ShaderMaterial;
+		if (_grassMaterial != null)
+		{
+			SetBands(_grassMaterial);
+			_grassMaterial.SetShaderParameter("band_strength", 1f);
+		}
+	}
+
+	/// <summary>
 	/// Commits every scattered tuft into a single map-wide MultiMesh.
 	/// </summary>
 	private MultiMeshInstance3D BuildGrass(List<Transform3D> instances)
@@ -493,6 +529,7 @@ public partial class Plains : Node3D, IGameMap
 
 		var node = new MultiMeshInstance3D();
 		node.Multimesh = mm;
+		node.MaterialOverride = _grassMaterial;
 		node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
 		return node;
 	}
@@ -596,13 +633,10 @@ public partial class Plains : Node3D, IGameMap
 			return count > 0 ? (sum / count) : 0f;
 		}
 
-		// Material
-		var grass = new StandardMaterial3D { AlbedoColor = Colors.DarkGreen };
-
 		// Build mesh
 		var st = new SurfaceTool();
 		st.Begin(Mesh.PrimitiveType.Triangles);
-		st.SetMaterial(grass);
+		st.SetMaterial(_groundMaterial);
 
 		// Cache vertices for indexing
 		var verts = new Vector3[s + 1, s + 1];
