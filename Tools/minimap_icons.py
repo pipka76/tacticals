@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Parachute, Skull) and the
+Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Parachute, Skull, Flag) and the
 command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire, Build) and the
 crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades), all in the same style.
 
@@ -117,6 +117,13 @@ ICONS = {
         bar((32, 29), (32, 56), 4),
         bar((57, 29), (34, 56), 4),
         box(27, 53, 37, 61),
+    ],
+    # A player's base (where the army started): pole on a foot, the cloth waving to the right.
+    "Flag": [
+        bar((16, 5), (16, 57), 5),
+        box(8, 55, 26, 61),
+        [(18, 7), (30, 4), (42, 9), (54, 6), (61, 9), (56, 19), (61, 30), (52, 33), (41, 29),
+         (29, 34), (18, 32)],
     ],
     # Shown where a soldier died. Front view: cranium and jaw, eye sockets, nose, teeth gaps.
     "Skull": [

@@ -98,6 +98,45 @@ public partial class Plains : Node3D, IGameMap
 	/// <summary>How far behind the soldiers (away from the middle of the map) the crates lie.</summary>
 	private const float CRATE_OFFSET = 8f;
 	private const float CRATE_SPACING = 3f;
+	/// <summary>How far to the side of the spawn point (across the way to the middle) a base's flag stands, clear of the army.</summary>
+	private const float FLAG_OFFSET = 12f;
+	private readonly PackedScene _flagScene = GD.Load<PackedScene>("res://Assets/Game/TeamFlag-col.glb");
+
+	private readonly List<TeamBase> _bases = new();
+	private readonly List<Node3D> _flags = new();
+
+	public IReadOnlyList<TeamBase> Bases => _bases;
+
+	/// <summary>Where the flag of a base whose army starts at <paramref name="spawn"/> stands: beside it, on ground units can reach.</summary>
+	public Vector2 BaseFlagPoint(Vector2 spawn)
+	{
+		var middle = new Vector2(_map.Length, _map[0].Length) * MapConstants.BLOCK_SIZE / 2f;
+		var side = (middle - spawn).Normalized().Orthogonal();
+		return NearestPassable(spawn + side * FLAG_OFFSET);
+	}
+
+	/// <summary>
+	/// The players' bases (in multiplayer, as the game server sends them): a flag in the team's colour
+	/// stands at each, and the minimap shows them (Bases). Replaces the ones there were.
+	/// </summary>
+	public void SetBases(IEnumerable<TeamBase> bases)
+	{
+		foreach (var flag in _flags)
+			flag.QueueFree();
+		_flags.Clear();
+		_bases.Clear();
+		_bases.AddRange(bases);
+
+		foreach (var b in _bases)
+		{
+			var flag = _flagScene.Instantiate<Node3D>();
+			flag.Name = $"BaseFlag{b.Team}";
+			AddChild(flag);
+			flag.Position = new Vector3(b.Position.X, GetTerrainHeight(b.Position), b.Position.Y);
+			Soldier.TintTeamColour(flag, Soldier.TeamColor(b.Team));
+			_flags.Add(flag);
+		}
+	}
 
 	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
 	public Vector2 SpawnPoint(int index)

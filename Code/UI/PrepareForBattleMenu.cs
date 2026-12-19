@@ -93,6 +93,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		level.SpawnPlayer(spawn);
 		session.DemoArmyPicked = false;
 		level.SpawnArmy(TeamMembership.BLUE, spawn, army, () => $"DemoUnit{_demoUnitCounter++}");
+		level.SetBases(new[] { new TeamBase(TeamMembership.BLUE, level.BaseFlagPoint(spawn)) });
 	}
 
 	private async void Connect()

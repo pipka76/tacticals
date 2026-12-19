@@ -10,7 +10,8 @@ using tacticals.Code.Game;
 /// Both show an icon for each visible unit of the local player's team, a skull for a while where
 /// one of its soldiers died, and the enemies its team spotted (Spotting): red while in sight,
 /// half-faded where last seen, a red skull where it saw one die or killed it - and its own empty
-/// vehicles in faded blue where it believes they stand.
+/// vehicles in faded blue where it believes they stand. Under them all, a flag on our own base
+/// (IGameMap.Bases; the enemy's bases are not shown).
 /// Icons of a kind that overlap are drawn as one with a count (MinimapView); on the big map they
 /// can be clicked or boxed to select, and Space / P + click give move / patrol orders (Player).
 /// At the bottom in the middle sits the command palette (CommandPalette) while units are selected
@@ -33,6 +34,8 @@ public partial class BattleHud : Control
 	[Export] public Texture2D SkullIcon;
 	/// <summary>Badge beside a soldier of ours coming down under a parachute, on the maps and over him.</summary>
 	[Export] public Texture2D ParachuteIcon;
+	/// <summary>Our own base (IGameMap.Bases), in FriendlyColor - under everything else.</summary>
+	[Export] public Texture2D FlagIcon;
 	[ExportGroup("Command palette")]
 	[Export] public Texture2D MoveIcon;
 	[Export] public Texture2D PatrolIcon;
@@ -286,6 +289,11 @@ public partial class BattleHud : Control
 		var map = Main3d.Current.Map;
 		if (!_team.HasValue || map == null)
 			return;
+
+		// Only our own base: the enemy's has to be found on the battlefield.
+		foreach (var b in map.Bases)
+			if (b.Team == _team.Value)
+				_icons.Add(new MinimapView.MapIcon { Texture = FlagIcon, World = b.Position, Color = FriendlyColor, Alpha = 1f });
 
 		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
 		{

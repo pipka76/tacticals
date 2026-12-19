@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using Godot;
 using tacticals.Code.Game;
 
+/// <summary>A player's base: where their army started, marked by a flag in their team's colour.</summary>
+public readonly record struct TeamBase(TeamMembership Team, Vector2 Position);
+
 public interface IGameMap
 {
     /// <summary>
@@ -21,4 +24,6 @@ public interface IGameMap
     float GetTerrainHeight(Vector2 coords);
     /// <summary>The playable area in world XZ: the map spans 0..WorldSize. Zero before a level is built.</summary>
     Vector2 WorldSize { get; }
+    /// <summary>The players' bases, flagged on the level and on the minimap (BattleHud). Empty on maps without them.</summary>
+    IReadOnlyList<TeamBase> Bases => System.Array.Empty<TeamBase>();
 }

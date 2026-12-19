@@ -131,7 +131,7 @@ public partial class Soldier : MovableTeamEntity
 			case TeamMembership.RED: color = Colors.Red; break;
 			case TeamMembership.GREEN: color = Colors.Green; break;
 			default:
-				TintParachute(GetNodeOrNull("Parachute"), BlueTeamColor);
+				TintTeamColour(GetNodeOrNull("Parachute"), BlueTeamColor);
 				return;
 		}
 
@@ -143,7 +143,7 @@ public partial class Soldier : MovableTeamEntity
 			unique.AlbedoColor = color;
 			mesh.SetSurfaceOverrideMaterial(2, unique);
 		}
-		TintParachute(GetNodeOrNull("Parachute"), color);
+		TintTeamColour(GetNodeOrNull("Parachute"), color);
 	}
 
 	/// <summary>A team's colour as the uniforms and parachutes show it (blue is the uniform's own).</summary>
@@ -155,10 +155,11 @@ public partial class Soldier : MovableTeamEntity
 	};
 
 	/// <summary>
-	/// Colours a parachute's TeamColour surface (an instance of Assets/Game/Parashute.glb, a soldier's
-	/// or a crate's) with a copy of its material, so the tint isn't shared.
+	/// Colours every TeamColour surface under <paramref name="node"/> (a parachute, Assets/Game/Parashute.glb,
+	/// a soldier's or a crate's; a base's flag, Assets/Game/TeamFlag-col.glb) with a copy of its material,
+	/// so the tint isn't shared.
 	/// </summary>
-	public static void TintParachute(Node node, Color color)
+	public static void TintTeamColour(Node node, Color color)
 	{
 		if (node == null)
 			return;

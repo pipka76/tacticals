@@ -171,7 +171,7 @@ public partial class Crate : TeamEntity, IPassengers
         if (_fallingFor >= 0 && _fallingFor != _tintedFor)
         {
             _tintedFor = _fallingFor;
-            Soldier.TintParachute(_parachute, Soldier.TeamColor((TeamMembership)_fallingFor));
+            Soldier.TintTeamColour(_parachute, Soldier.TeamColor((TeamMembership)_fallingFor));
         }
     }
 

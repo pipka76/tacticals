@@ -52,6 +52,8 @@ public partial class BattleNetwork : Node
 	private MapBlock[][] _map;
 	// Client: in a battle (level built), so losing the server means going back to the lobby.
 	private bool _inBattle;
+	// Client: the players' bases as the server last sent them (ReceiveBases), flagged on the level.
+	private readonly List<TeamBase> _bases = new();
 
 	/// <summary>Server: one player's place in the battle.</summary>
 	private class PlayerSlot
@@ -82,6 +84,8 @@ public partial class BattleNetwork : Node
 	private readonly Dictionary<Guid, PlayerSlot> _slotsByProfile = new();
 	private int _slotCount;
 	private int _unitCounter;
+	// Server: every base handed out with a slot, in order; a reconnecting player keeps theirs.
+	private readonly List<TeamBase> _hostBases = new();
 
 	public override void _Ready()
 	{
@@ -175,6 +179,8 @@ public partial class BattleNetwork : Node
 		slot.LevelReady = false;
 		_slots[peerId] = slot;
 		GD.Print($"BattleNetwork: peer {peerId} joins the battle under way as {slot.Team}");
+		// Before BeginBattle (same channel, in order): the level comes up with its flags.
+		SendBases();
 		RpcId(peerId, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 	}
 
@@ -255,9 +261,13 @@ public partial class BattleNetwork : Node
 			.ToList();
 
 		foreach (var peer in order)
+			_slots[peer] = NewSlot(peer, _peerProfiles.TryGetValue(peer, out var profile) ? profile : null);
+
+		// Every base before anyone's BeginBattle (same channel, in order): the level comes up with its flags.
+		SendBases();
+		foreach (var peer in order)
 		{
-			var slot = NewSlot(peer, _peerProfiles.TryGetValue(peer, out var profile) ? profile : null);
-			_slots[peer] = slot;
+			var slot = _slots[peer];
 			SpawnArmy(slot, _deployed[peer]);
 			RpcId(peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 		}
@@ -269,18 +279,28 @@ public partial class BattleNetwork : Node
 		if (index >= Teams.Length)
 			GD.PrintErr($"BattleNetwork: only {Teams.Length} teams, player {index + 1} shares one");
 
+		var level = (Plains)Main3d.Current.Map;
 		var slot = new PlayerSlot
 		{
 			Peer = peer,
 			Profile = profile,
 			Team = Teams[index % Teams.Length],
-			Spawn = ((Plains)Main3d.Current.Map).SpawnPoint(index),
+			Spawn = level.SpawnPoint(index),
 		};
+		_hostBases.Add(new TeamBase(slot.Team, level.BaseFlagPoint(slot.Spawn)));
 		if (profile.HasValue)
 			_slotsByProfile[profile.Value] = slot;
 
 		GD.Print($"BattleNetwork: slot {index}: peer {peer} plays {slot.Team} from {slot.Spawn}");
 		return slot;
+	}
+
+	/// <summary>Server: every base so far to every player (ReceiveBases); those in the battle re-flag their level.</summary>
+	private void SendBases()
+	{
+		var teams = _hostBases.Select(b => (int)b.Team).ToArray();
+		var positions = _hostBases.Select(b => b.Position).ToArray();
+		Rpc(nameof(ReceiveBases), teams, positions);
 	}
 
 	private void SpawnArmy(PlayerSlot slot, ArmySetup army)
@@ -359,8 +379,20 @@ public partial class BattleNetwork : Node
 	private void ReceiveMap(byte[] packedMap)
 	{
 		_map = MapGenerator.Unpack(packedMap);
+		// A new battle: its bases come with BeginBattle.
+		_bases.Clear();
 		GD.Print($"BattleNetwork: map received ({packedMap.Length / 1024} KiB packed)");
 		MapReceived?.Invoke(_map);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.Authority)]
+	private void ReceiveBases(int[] teams, Vector2[] positions)
+	{
+		_bases.Clear();
+		for (int i = 0; i < Math.Min(teams.Length, positions.Length); i++)
+			_bases.Add(new TeamBase((TeamMembership)teams[i], positions[i]));
+		if (_inBattle && Main3d.Current.Map is Plains level)
+			level.SetBases(_bases);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority)]
@@ -388,6 +420,8 @@ public partial class BattleNetwork : Node
 		var started = Time.GetTicksMsec();
 		var level = Main3d.Current.StartGame(MAP_SCENE, _map);
 		GD.Print($"BattleNetwork: level built in {Time.GetTicksMsec() - started} ms");
+		if (level is Plains plains)
+			plains.SetBases(_bases);
 		var player = level.SpawnPlayer(spawn, (TeamMembership)team);
 		// The server doesn't run a Player: orders reach it through BattleCommands. Keep the
 		// input to ourselves rather than syncing it to a node the server doesn't have.
@@ -408,6 +442,7 @@ public partial class BattleNetwork : Node
 
 		_inBattle = false;
 		_map = null;
+		_bases.Clear();
 		GD.Print("BattleNetwork: lost the game server mid-battle");
 		Main3d.Current.EndGame();
 		Main3d.Current.LeaveServer();
