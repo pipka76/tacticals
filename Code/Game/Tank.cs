@@ -8,8 +8,6 @@ public partial class Tank : MovableTeamEntity, IPassengers
 {
     private const float MOVE_SPEED = 5f;
 
-    public override bool IsArmored => true;
-
     /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
     public override void AddCommands(HashSet<CommandMode> into)
     {

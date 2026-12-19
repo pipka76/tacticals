@@ -35,6 +35,8 @@ public partial class Soldier : MovableTeamEntity
 	private const float GRENADE_FUSE = 4f;
 	private const float GRENADE_RADIUS = 6f;
 	private const int GRENADE_DAMAGE = 100;
+	/// <summary>A rifle bullet's punch: kills anyone in the open, never hurts a vehicle or a tower.</summary>
+	private const int RIFLE_DAMAGE = 10;
 	/// <summary>Furthest he throws; beyond it he keeps the grenade and shoots.</summary>
 	private const float GRENADE_RANGE = 35f;
 	/// <summary>Radius of the disc the grenade lands in, as a share of the throw distance, never less than <see cref="GRENADE_MIN_SCATTER"/> metres.</summary>
@@ -324,8 +326,8 @@ public partial class Soldier : MovableTeamEntity
 
 		// Target can disappear (freed) or be unset.
 		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || !_enemyTarget.IsHostileTo(_teamMembership)
-			// The grenade is gone (or the tank got out of reach): the handgun can't hurt armour.
-			|| (_enemyTarget.IsArmored && !CanGrenade(_enemyTarget.GlobalPosition + Vector3.Up * 1.2f)))
+			// The grenade is gone (or the target got out of reach): the rifle can't hurt it.
+			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(_enemyTarget.GlobalPosition + Vector3.Up * 1.2f)))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -394,7 +396,7 @@ public partial class Soldier : MovableTeamEntity
 			Mask = 0b111,
 			ShooterRid = GetRid(),
 			Life = 1,
-			Damage = 10
+			Damage = RIFLE_DAMAGE
 		});
 	}
 
@@ -818,8 +820,8 @@ public partial class Soldier : MovableTeamEntity
 			// Approx aim point: enemy center-ish
 			var enemyPos = entity.GlobalPosition + Vector3.Up * 1.2f;
 
-			// Armour: not worth a bullet, only a grenade in throwing range.
-			if (entity.IsArmored && !CanGrenade(enemyPos))
+			// Not worth a bullet (a tank, a heli, an empty vehicle): only a grenade in throwing range.
+			if (!entity.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(enemyPos))
 				continue;
 			var d2 = myEye.DistanceSquaredTo(enemyPos);
 			if (d2 >= bestD2)

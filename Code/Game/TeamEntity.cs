@@ -474,8 +474,12 @@ public partial class TeamEntity : CharacterBody3D
         return Owner.HasValue && Owner.Value != team && Owner.Value != TeamMembership.NEUTRAL;
     }
 
-    /// <summary>Armour rifle fire can't hurt: only a grenade is worth throwing at it (Soldier).</summary>
-    public virtual bool IsArmored => false;
+    /// <summary>
+    /// Whether one hit of this punch does anything to it: wrecks it, or goes through and kills one of
+    /// those inside. A shooter doesn't waste fire on what it can't hurt (Soldier: a rifle against a
+    /// tank, a heli or an empty vehicle). Server / offline only, like the passengers.
+    /// </summary>
+    public bool CanBeHurtBy(int punch) => punch >= BreakAt || (punch >= PierceAt && _passengers.Count > 0);
 
     /// <summary>
     /// Adds the orders this unit can take right now, for the command palette (CommandPalette):
