@@ -1,7 +1,7 @@
 [gd_resource type="Theme" format=3 uid="uid://la6agwk2jmoh"]
 
-[ext_resource type="Texture2D" path="res://Assets/UI/Menu/CheckOff.svg" id="1_checkoff"]
-[ext_resource type="Texture2D" path="res://Assets/UI/Menu/CheckOn.svg" id="2_checkon"]
+[ext_resource type="Texture2D" uid="uid://cw7kwq4uftio" path="res://Assets/UI/Menu/CheckOff.svg" id="1_checkoff"]
+[ext_resource type="Texture2D" uid="uid://cf8cu4rdbouye" path="res://Assets/UI/Menu/CheckOn.svg" id="2_checkon"]
 
 [sub_resource type="StyleBoxFlat" id="Bar"]
 content_margin_left = 40.0
@@ -190,8 +190,8 @@ CheckBox/colors/font_hover_pressed_color = Color(0.122, 0.165, 0.118, 1)
 CheckBox/colors/font_pressed_color = Color(0.122, 0.165, 0.118, 1)
 CheckBox/constants/h_separation = 12
 CheckBox/icons/checked = ExtResource("2_checkon")
-CheckBox/icons/unchecked = ExtResource("1_checkoff")
 CheckBox/icons/checked_disabled = ExtResource("2_checkon")
+CheckBox/icons/unchecked = ExtResource("1_checkoff")
 CheckBox/icons/unchecked_disabled = ExtResource("1_checkoff")
 CheckBox/styles/hover = SubResource("Empty")
 CheckBox/styles/hover_pressed = SubResource("Empty")

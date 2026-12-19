@@ -1,4 +1,4 @@
-[gd_scene load_steps=6 format=3 uid="uid://dsff2578bg40b"]
+[gd_scene format=3 uid="uid://dsff2578bg40b"]
 
 [ext_resource type="PackedScene" uid="uid://nygqr22se08u" path="res://Assets/Game/SelectionRing.fbx" id="1_fsy66"]
 [ext_resource type="Script" uid="uid://1fpsr3npoopg" path="res://Code/Game/Heli.cs" id="1_in24a"]
@@ -30,23 +30,56 @@ properties/6/replication_mode = 2
 [sub_resource type="BoxShape3D" id="BoxShape3D_h7ahe"]
 size = Vector3(2.3441467, 4.5625, 13.818699)
 
-[node name="Heli" type="CharacterBody3D"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_engine"]
+size = Vector3(1.2, 0.9, 1.5955322)
+
+[node name="Heli" type="CharacterBody3D" unique_id=284517164]
 collision_layer = 2
 collision_mask = 7
 script = ExtResource("1_in24a")
 
-[node name="SelectionRing" parent="." instance=ExtResource("1_fsy66")]
+[node name="SelectionRing" parent="." unique_id=745825024 instance=ExtResource("1_fsy66")]
 transform = Transform3D(10, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0)
 visible = false
 
-[node name="Helicopter" parent="." instance=ExtResource("2_in24a")]
+[node name="Helicopter" parent="." unique_id=167810922 instance=ExtResource("2_in24a")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0.5205009, 0)
 
-[node name="ServerSynchronizer" type="MultiplayerSynchronizer" parent="."]
+[node name="ServerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=869863010]
 replication_config = SubResource("SceneReplicationConfig_v4mkw")
 
-[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+[node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=495980650]
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=40739766]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.09461975, 2.568, 2.5280492)
 shape = SubResource("BoxShape3D_h7ahe")
+
+[node name="Seats" type="Node3D" parent="." unique_id=1579909505]
+
+[node name="Pilot" type="Marker3D" parent="Seats" unique_id=1914295662]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 0.95, -2.5)
+
+[node name="Seat1" type="Marker3D" parent="Seats" unique_id=487606968]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, 0.95, -1)
+
+[node name="Seat2" type="Marker3D" parent="Seats" unique_id=713580752]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 0.95, -1)
+
+[node name="Seat3" type="Marker3D" parent="Seats" unique_id=1529358562]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.85, 0.95, 0.6)
+
+[node name="Seat4" type="Marker3D" parent="Seats" unique_id=1688204517]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 0.95, 0.6)
+
+[node name="Seat5" type="Marker3D" parent="Seats" unique_id=1067239841]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.95, 0.6)
+
+[node name="Engine" type="Area3D" parent="." unique_id=495723111]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 3.55, 0.3)
+collision_layer = 4
+collision_mask = 0
+monitoring = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Engine" unique_id=484134767]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.1535523)
+shape = SubResource("BoxShape3D_engine")

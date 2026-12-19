@@ -21,5 +21,7 @@ public enum TeamEntityStates
     /// <summary>Soldier coming down under a parachute after a heli's Deploy. Can be hit, never shoots.</summary>
     PARACHUTE,
     /// <summary>Soldier walking up to something to get into (or hook up a crate); payload is the TeamEntity. Gets in once in its reach.</summary>
-    BOARDING
+    BOARDING,
+    /// <summary>Heli going down out of control (engine shot, or nobody left to fly it): falls, spinning, and is wrecked on the ground with everyone aboard.</summary>
+    CRASHING
 }

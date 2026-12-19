@@ -25,7 +25,7 @@ namespace tacticals.Code.Game;
 /// over the whole turret on the click-only Picking layer, which nothing but the player's mouse
 /// rays look at.
 /// </summary>
-public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
+public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILookout
 {
     public const string SCENE_PATH = "res://Scenes/Structures/BrowningTurret.tscn";
 
@@ -34,7 +34,19 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
 
     private const int CAPACITY = 1;
 
+    /// <summary>How far it engages anything on the ground, measured from the muzzle.</summary>
     private const float RANGE = 80f;
+    /// <summary>How far it engages aircraft (EntityGroup.AIR_UNIT): a heli at flight level, about 110 m out across the ground.</summary>
+    private const float AIR_RANGE = 150f;
+    /// <summary>
+    /// The barrel's elevation limits, in degrees above the stand's level. It never fires near
+    /// straight up: a heli overhead has to be some way off (at flight level, about 60 m out across
+    /// the ground) before the gun can take it.
+    /// </summary>
+    private const float MIN_PITCH = -15f;
+    private const float MAX_PITCH = 60f;
+    /// <summary>Where on a heli it aims: the middle of the cabin, above its skids.</summary>
+    private const float HELI_AIM_HEIGHT = 1.9f;
     /// <summary>How far either side of the barrel the gunner spots new targets, in degrees.</summary>
     private const float SPOT_HALF_ARC = 60f;
     private const float AWARE_CHECK_INTERVAL = 0.2f;
@@ -76,6 +88,14 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
     private bool _opened;
 
     private TeamEntity _target;
+    /// <summary>The barrel's elevation, radians, nose up positive. The Elevation node shows it.</summary>
+    private float _pitch;
+    /// <summary>Tilts the barrel, belt and muzzle up and down; under the Gun so it goes round with it.</summary>
+    private Node3D _elevation;
+    /// <summary>The target's velocity as the gunner reads it, from its last positions - what he leads it by.</summary>
+    private TeamEntity _tracked;
+    private Vector3 _trackedAt;
+    private Vector3 _trackedVelocity;
     private double _awareT;
     /// <summary>Rounds still to go in the burst being fired; 0 when not firing.</summary>
     private int _roundsLeft;
@@ -121,9 +141,10 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
     {
         _gun = GetNodeOrNull<Node3D>("Gun");
         _gunnerSpot = GetNodeOrNull<Node3D>("Gun/GunnerSpot");
-        _muzzle = GetNodeOrNull<Node3D>("Gun/Muzzle");
-        _feed = FindAnimationPlayer("Gun/TurretBulletsIn");
-        _ejector = FindAnimationPlayer("Gun/TurretBulletsOut");
+        _elevation = GetNodeOrNull<Node3D>("Gun/Elevation");
+        _muzzle = GetNodeOrNull<Node3D>("Gun/Elevation/Muzzle");
+        _feed = FindAnimationPlayer("Gun/Elevation/TurretBulletsIn");
+        _ejector = FindAnimationPlayer("Gun/Elevation/TurretBulletsOut");
 
         UpdateStage();
 
@@ -235,8 +256,13 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
                 _target = FindTarget();
         }
 
+        Vector3? lead = null;
         if (_target != null)
-            TraverseTowards(_target.GlobalPosition, delta);
+        {
+            Track(_target, delta);
+            lead = LeadPoint(_target);
+            TraverseTowards(lead.Value, delta);
+        }
 
         // A burst always runs out, target or not - it is only the aim that follows the target.
         if (_roundsLeft > 0)
@@ -252,9 +278,10 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
             return;
         }
 
-        if (_cooldownT > 0.0 || _target == null)
+        if (_cooldownT > 0.0 || _target == null || !lead.HasValue)
             return;
-        if (Mathf.Abs(Mathf.RadToDeg(YawOffTo(_target.GlobalPosition))) > FIRE_ALIGN)
+        var wanted = (lead.Value - Muzzle).Normalized();
+        if (Mathf.RadToDeg(BarrelDirection.AngleTo(wanted)) > FIRE_ALIGN)
             return;
 
         _roundsLeft = BURST_ROUNDS;
@@ -273,10 +300,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, Muzzle, RANGE, e =>
-            e != this && e != Gunner
-            && Mathf.Abs(Mathf.RadToDeg(YawOffTo(e.GlobalPosition))) <= SPOT_HALF_ARC
-            && IsValidTarget(e));
+        return Sight.FindNearest(this, Muzzle, AIR_RANGE, e =>
+            e != this && e != Gunner && InArc(e.GlobalPosition) && IsValidTarget(e));
     }
 
     /// <summary>
@@ -289,14 +314,64 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
             return false;
         if (target.IsMemberOf(TeamMembership.NEUTRAL) || target.IsMemberOf(_teamMembership))
             return false;
+        // Already going down: not worth a round.
+        if (target is Heli { IsCrashing: true })
+            return false;
 
-        var aim = target.GlobalPosition + Vector3.Up * AIM_HEIGHT;
+        return WithinElevation(target) && InSight(target);
+    }
+
+    /// <summary>
+    /// Whether the barrel can be raised (or lowered) far enough to reach where it would aim. Only
+    /// for engaging: the gunner still sees, and spots, what is above the gun's reach.
+    /// </summary>
+    private bool WithinElevation(TeamEntity target)
+    {
+        var to = target.GlobalPosition + Vector3.Up * AimHeightOf(target) - Muzzle;
+        float pitch = Mathf.RadToDeg(Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()));
+        return pitch >= MIN_PITCH && pitch <= MAX_PITCH;
+    }
+
+    private static bool IsAircraft(TeamEntity target) => target.IsInGroup(EntityGroup.AIR_UNIT);
+
+    private static float AimHeightOf(TeamEntity target) => target is Heli ? HELI_AIM_HEIGHT : AIM_HEIGHT;
+
+    /// <summary>
+    /// In range and in sight from the muzzle, whatever the arc. Someone hidden inside something
+    /// (a heli's crew in their seats) is never a target of his own: the gun aims at what he is in.
+    /// </summary>
+    private bool InSight(TeamEntity target)
+    {
+        if (Gunner == null || !target.IsVisibleInTree())
+            return false;
+
+        var aim = target.GlobalPosition + Vector3.Up * AimHeightOf(target);
         var muzzle = Muzzle;
-        if (muzzle.DistanceTo(aim) > RANGE)
+        if (muzzle.DistanceTo(aim) > (IsAircraft(target) ? AIR_RANGE : RANGE))
             return false;
 
         var exclude = new Godot.Collections.Array<Rid>(_selfRids) { Gunner.GetRid() };
         return Sight.HasLineOfSight(this, muzzle, target, aim, exclude);
+    }
+
+    private bool InArc(Vector3 worldPos) => Mathf.Abs(Mathf.RadToDeg(YawOffTo(worldPos))) <= SPOT_HALF_ARC;
+
+    public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
+        && Gunner is { } g && GodotObject.IsInstanceValid(g) && !g.IsInState(TeamEntityStates.TERMINATED);
+
+    public TeamEntity Watcher => Gunner;
+
+    /// <summary>What the gunner makes out: the spotting arc off the barrel, as far as the gun reaches.</summary>
+    public bool Sees(TeamEntity target) =>
+        target != this && target != Gunner && InArc(target.GlobalPosition) && InSight(target);
+
+    /// <summary>A spot on the ground in the arc and in range, with no environment in the way.</summary>
+    public bool SeesPoint(Vector3 point)
+    {
+        if (Gunner == null || !InArc(point) || Muzzle.DistanceTo(point) > RANGE)
+            return false;
+        var exclude = new Godot.Collections.Array<Rid>(_selfRids) { Gunner.GetRid() };
+        return Sight.CanSeePoint(this, Muzzle, point, exclude);
     }
 
     /// <summary>
@@ -314,31 +389,70 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers
         return Mathf.Wrap(wanted - (_gun?.Rotation.Y ?? 0f), -Mathf.Pi, Mathf.Pi);
     }
 
+    /// <summary>Turns the gun round and tilts the barrel towards <paramref name="worldPos"/>, both at TURN_SPEED.</summary>
     private void TraverseTowards(Vector3 worldPos, double delta)
     {
         if (_gun == null)
             return;
 
-        float off = YawOffTo(worldPos);
         float step = Mathf.DegToRad(TURN_SPEED) * (float)delta;
+        float off = YawOffTo(worldPos);
         _gun.Rotation = new Vector3(0f, _gun.Rotation.Y + Mathf.Clamp(off, -step, step), 0f);
+
+        var to = worldPos - Muzzle;
+        float wantedPitch = Mathf.Clamp(Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()),
+            Mathf.DegToRad(MIN_PITCH), Mathf.DegToRad(MAX_PITCH));
+        _pitch += Mathf.Clamp(wantedPitch - _pitch, -step, step);
+        if (_elevation != null)
+            _elevation.Rotation = new Vector3(_pitch, 0f, 0f);
+    }
+
+    /// <summary>Where the barrel points: round with the gun, up or down with its elevation.</summary>
+    private Vector3 BarrelDirection => GunForward * Mathf.Cos(_pitch) + Vector3.Up * Mathf.Sin(_pitch);
+
+    /// <summary>Reads how <paramref name="target"/> moves, from where it was last frame (smoothed, so a jolt doesn't throw the aim).</summary>
+    private void Track(TeamEntity target, double delta)
+    {
+        var at = target.GlobalPosition;
+        if (target != _tracked || delta <= 0.0)
+        {
+            _tracked = target;
+            _trackedVelocity = Vector3.Zero;
+        }
+        else
+        {
+            var seen = (at - _trackedAt) / (float)delta;
+            _trackedVelocity = _trackedVelocity.Lerp(seen, 0.2f);
+        }
+        _trackedAt = at;
     }
 
     /// <summary>
-    /// One round down the barrel. The gun only traverses, so the round goes the way the barrel
-    /// points, raised or lowered onto the target's height - hosing level when there is none.
+    /// Where to point so a round meets the target: ahead of it by its speed times the round's time
+    /// of flight, and that much higher again for the drop on the way (ProjectileManager.GRAVITY).
+    /// </summary>
+    private Vector3 LeadPoint(TeamEntity target)
+    {
+        var aim = target.GlobalPosition + Vector3.Up * AimHeightOf(target);
+        var muzzle = Muzzle;
+        var meet = aim;
+        float t = 0f;
+        for (int i = 0; i < 3; i++)
+        {
+            t = muzzle.DistanceTo(meet) / Soldier.BULLET_SPEED;
+            meet = aim + _trackedVelocity * t;
+        }
+        return meet - ProjectileManager.GRAVITY * (0.5f * t * t);
+    }
+
+    /// <summary>
+    /// One round down the barrel, wherever it points (it leads the target - TraverseTowards), with
+    /// the burst's spread. When the target is gone it keeps going the same way.
     /// </summary>
     private void FireRound()
     {
         var muzzle = Muzzle;
-        var dir = GunForward;
-        if (_target != null && GodotObject.IsInstanceValid(_target))
-        {
-            var to = _target.GlobalPosition + Vector3.Up * AIM_HEIGHT - muzzle;
-            float elevation = Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length());
-            dir = dir * Mathf.Cos(elevation) + Vector3.Up * Mathf.Sin(elevation);
-        }
-        dir = Projectile.Scatter(dir, SHOT_SPREAD);
+        var dir = Projectile.Scatter(BarrelDirection, SHOT_SPREAD);
 
         var gunner = Gunner;
         Main3d.Current?.Audio?.Play3D(SHOT_SOUND, muzzle);

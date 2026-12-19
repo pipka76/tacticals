@@ -324,6 +324,20 @@ public partial class ProjectileManager : Node3D
                 : new Godot.Collections.Array<Rid> { p.ShooterRid };
 
             var hit = space.IntersectRay(q);
+
+            // What lets this round through (TeamEntity.LetsThrough: a heli's hull) doesn't stop it:
+            // it flies on, and keeps ignoring that collider, to whatever is behind.
+            for (int pass = 0; pass < 4 && hit.Count > 0 && p.BlastRadius <= 0f && FliesThrough(p, hit, out var through); pass++)
+            {
+                // Its own copy: the shooter may share one list among all its rounds.
+                p.ExtraExclude = p.ExtraExclude != null
+                    ? new Godot.Collections.Array<Rid>(p.ExtraExclude) { through }
+                    : new Godot.Collections.Array<Rid> { through };
+                q.Exclude = new Godot.Collections.Array<Rid>(p.ExtraExclude) { p.ShooterRid };
+                q.From = (Vector3)hit["position"];
+                hit = space.IntersectRay(q);
+            }
+
             if (hit.Count > 0)
             {
                 if (drawTrails && hit.TryGetValue("position", out var hp))
@@ -441,6 +455,25 @@ public partial class ProjectileManager : Node3D
         }
     }
 
+    /// <summary>Whether the entity <paramref name="hit"/> belongs to lets this round on through that collider.</summary>
+    private static bool FliesThrough(Projectile p, Godot.Collections.Dictionary hit, out Rid rid)
+    {
+        rid = default;
+        if (!hit.TryGetValue("collider", out var cv) || cv.AsGodotObject() is not Node part)
+            return false;
+
+        for (Node t = part; t != null; t = t.GetParent())
+        {
+            if (t is not TeamEntity entity)
+                continue;
+            if (!entity.LetsThrough(p.Damage, part))
+                return false;
+            rid = (Rid)hit["rid"];
+            return true;
+        }
+        return false;
+    }
+
     private void HandleHit(Projectile p, Godot.Collections.Dictionary hit)
     {
         var hitPos = (Vector3)hit["position"];
@@ -461,7 +494,7 @@ public partial class ProjectileManager : Node3D
                 if (t is TeamEntity te) { target = te; break; }
 
             if (target != null)
-                target.TakeHit(p.Damage, p.Shooter, hitPos); 
+                target.TakeHit(p.Damage, p.Shooter, hitPos, part: n);
         }
 
         // spawn impact VFX/SFX here

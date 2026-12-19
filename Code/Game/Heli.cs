@@ -15,6 +15,9 @@ public partial class Heli : MovableTeamEntity, IPassengers
     /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
     public override void AddCommands(HashSet<CommandMode> into)
     {
+        // Going down: nothing anyone can order any more.
+        if (IsCrashing)
+            return;
         base.AddCommands(into);
         into.Add(CommandMode.Exit);
         into.Add(CommandMode.Land);
@@ -63,7 +66,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
     /// </summary>
     public override void OrderDeploy(Vector2 at)
     {
-        if (IsMemberOf(TeamMembership.NEUTRAL))
+        if (IsMemberOf(TeamMembership.NEUTRAL) || IsCrashing)
             return;
 
         ClearPendingStates();
@@ -84,7 +87,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
     /// </summary>
     public override void OrderLand(Vector2 at)
     {
-        if (IsMemberOf(TeamMembership.NEUTRAL))
+        if (IsMemberOf(TeamMembership.NEUTRAL) || IsCrashing)
             return;
 
         ClearPendingStates();
@@ -100,7 +103,8 @@ public partial class Heli : MovableTeamEntity, IPassengers
 
     public Heli()
     {
-        _maxPassengersCapacity = 4;
+        // The pilot in front and five in the back - a seat each under Seats in Heli.tscn.
+        _maxPassengersCapacity = 6;
         _aboveGround = 0;
     }
 
@@ -109,6 +113,12 @@ public partial class Heli : MovableTeamEntity, IPassengers
         _selectorObject = GetNode<Node3D>("SelectionRing");
         _synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
         _animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
+        _engine = GetNodeOrNull<Node>("Engine");
+        var seats = GetNodeOrNull<Node>("Seats");
+        if (seats != null)
+            foreach (var seat in seats.GetChildren())
+                if (seat is Node3D marker)
+                    _seats.Add(marker);
         AddToGroup(EntityGroup.MACHINERY);
         AddToGroup(EntityGroup.GROUND_UNIT);
     }
@@ -123,7 +133,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
         if (!IsSimulated)
         {
             StringName loop = null;
-            if (IsInState(TeamEntityStates.ONTHEWAY))
+            if (IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.CRASHING))
                 loop = "heli_flight";
             else if (IsInState(TeamEntityStates.HOVER) || IsInState(TeamEntityStates.LANDING))
                 loop = "heli_hover";
@@ -138,42 +148,43 @@ public partial class Heli : MovableTeamEntity, IPassengers
         }
 
         HandleAnimation();
-        
+
+        if (IsInState(TeamEntityStates.CRASHING))
+        {
+            HandleCrash(delta);
+            SeatPassengers();
+            return;
+        }
+
         if (RaycastToTerrain(out var gnd, out _))
             GlobalPosition = new Vector3(GlobalPosition.X, gnd.Y + _aboveGround, GlobalPosition.Z);
 
-        // Nobody left at the controls up there (shot through the cabin): it settles down where it
-        // is, empty, for anyone to take.
-        if (_passengers.Count == 0 && _aboveGround > 0 && !IsInState(TeamEntityStates.LANDING))
-        {
-            ClearPendingStates();
-            SetNewState(TeamEntityStates.LANDING);
-        }
+        TendCrew();
+        if (IsCrashing)
+            return;
+
+        SeatPassengers();
 
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleOnTheWay(delta);
             return;
         }
 
         if (IsInState(TeamEntityStates.LANDING))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleLanding(delta);
             return;
         }
 
         if (IsInState(TeamEntityStates.EXITING))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleExiting(delta);
             return;
         }
 
         if (IsInState(TeamEntityStates.TAKEOFF))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleTakeOff(delta);
             return;
         }
@@ -186,7 +197,6 @@ public partial class Heli : MovableTeamEntity, IPassengers
 
         if (IsInState(TeamEntityStates.DEPLOYING))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleDeploying();
             return;
         }
@@ -215,10 +225,32 @@ public partial class Heli : MovableTeamEntity, IPassengers
     /// <summary>An explosive close by wrecks it, with everyone and everything inside.</summary>
     protected override int BreakAt => HEAVY_BREAK;
 
-    /// <summary>The turret's bullets go through the cabin and kill one inside; rifles don't.</summary>
+    /// <summary>
+    /// A bullet this strong (the turret's) goes through the hull: it kills whoever's seat it flies
+    /// into (his own body, placed there by SeatPassengers) or downs the heli if it finds the engine.
+    /// Rifles stop at the hull.
+    /// </summary>
     protected override int PierceAt => PIERCE;
 
     public override float BlastSize => 3f;
+
+    /// <summary>The hull only: what is inside (crew, engine) is what such a round is judged by.</summary>
+    public override bool LetsThrough(int punch, Node part) =>
+        part == this && punch >= PierceAt && !IsInState(TeamEntityStates.TERMINATED);
+
+    protected override bool HitPart(Node part, int punch, TeamEntity shooter)
+    {
+        if (_engine == null || punch < PierceAt)
+            return false;
+        for (Node n = part; n != null && n != this; n = n.GetParent())
+        {
+            if (n != _engine)
+                continue;
+            StartCrash(shooter);
+            return true;
+        }
+        return false;
+    }
 
     protected override void Break(TeamEntity shooter)
     {
@@ -229,7 +261,142 @@ public partial class Heli : MovableTeamEntity, IPassengers
         }
         foreach (var crate in TakeCargo())
             crate.Kill(shooter);
+        var aboard = new List<TeamEntity>(_passengers);
         base.Break(shooter);
+        // They die with it; their bodies must not stay behind as invisible cover (in the sky, too).
+        foreach (var p in aboard)
+            Unbody(p);
+    }
+
+    // ---- Seats, crew and the crash ----
+
+    /// <summary>Where each one aboard sits, in boarding order: the first is the pilot's seat.</summary>
+    private readonly List<Node3D> _seats = new();
+
+    /// <summary>The engine's hit-box: a piercing round in it brings the heli down.</summary>
+    private Node _engine;
+
+    private TeamEntity _crashCause;
+    private float _fallSpeed;
+    private float _crashDrift;
+    private float _crashSpin;
+
+    private const float CRASH_GRAVITY = 9.81f;
+    private const float CRASH_MAX_FALL = 35f;
+    /// <summary>Turn rate of the spin on the way down, radians a second.</summary>
+    private const float CRASH_SPIN = 2.5f;
+
+    public bool IsCrashing => IsInState(TeamEntityStates.CRASHING);
+
+    /// <summary>
+    /// Everyone aboard at his seat, turned with the heli, so a round through the cabin finds his
+    /// body there. The first one aboard flies it and sits in the pilot's seat.
+    /// </summary>
+    private void SeatPassengers()
+    {
+        if (_seats.Count == 0)
+        {
+            UpdatePassengersPosition(GlobalPosition);
+            return;
+        }
+
+        for (int i = 0; i < _passengers.Count; i++)
+        {
+            var p = _passengers[i];
+            if (!GodotObject.IsInstanceValid(p))
+                continue;
+            var seat = _seats[Mathf.Min(i, _seats.Count - 1)];
+            p.GlobalPosition = seat.GlobalPosition;
+            p.GlobalRotation = GlobalRotation;
+        }
+    }
+
+    /// <summary>
+    /// Clears out who was shot in his seat. The pilot's place passes to the next one aboard, who
+    /// flies on; with nobody left the heli goes down out of control (on the ground it just stands
+    /// empty, for anyone to take).
+    /// </summary>
+    private void TendCrew()
+    {
+        TeamEntity lastDead = null;
+        for (int i = _passengers.Count - 1; i >= 0; i--)
+        {
+            var p = _passengers[i];
+            if (GodotObject.IsInstanceValid(p) && !p.IsInState(TeamEntityStates.TERMINATED))
+                continue;
+            _passengers.RemoveAt(i);
+            if (GodotObject.IsInstanceValid(p))
+            {
+                Unbody(p);
+                lastDead = p;
+            }
+        }
+
+        if (lastDead == null || _passengers.Count > 0)
+            return;
+
+        _teamMembership = TeamMembership.NEUTRAL;
+        if (lastDead.LastHitBy.HasValue)
+            LastHitBy = lastDead.LastHitBy;
+        if (_aboveGround > 0f)
+            StartCrash(null);
+        else
+        {
+            ClearPendingStates();
+            SetNewState(TeamEntityStates.IDLE);
+        }
+    }
+
+    /// <summary>A dead man's body: hidden already, and now no longer in the way of anything.</summary>
+    private static void Unbody(TeamEntity dead)
+    {
+        if (GodotObject.IsInstanceValid(dead))
+            dead.CollisionLayer = 0;
+    }
+
+    /// <summary>Engine shot, or nobody left to fly it: it goes down, nobody gets out, no order is taken.</summary>
+    private void StartCrash(TeamEntity shooter)
+    {
+        if (IsCrashing || IsInState(TeamEntityStates.TERMINATED))
+            return;
+
+        _crashCause = shooter;
+        _fallSpeed = 0f;
+        _crashDrift = IsInState(TeamEntityStates.ONTHEWAY) ? MOVE_SPEED : 0f;
+        _crashSpin = GD.Randf() < 0.5f ? -CRASH_SPIN : CRASH_SPIN;
+        ClearPendingStates();
+        SetNewState(TeamEntityStates.CRASHING);
+
+        if (_sfxSound.HasValue)
+            Main3d.Current.Audio.Stop(_sfxSound.Value);
+        _sfxSound = Main3d.Current.Audio.Play3D("heli_flight", GlobalPosition, true);
+    }
+
+    /// <summary>Falls faster and faster, spinning and sliding on; on the ground it is a wreck, and so is everyone in it.</summary>
+    private void HandleCrash(double delta)
+    {
+        float dt = (float)delta;
+        _fallSpeed = Mathf.Min(_fallSpeed + CRASH_GRAVITY * dt, CRASH_MAX_FALL);
+        _aboveGround = Mathf.Max(0f, _aboveGround - _fallSpeed * dt);
+        _crashDrift = Mathf.MoveToward(_crashDrift, 0f, 2f * dt);
+
+        var forward = -GlobalBasis.Z;
+        forward.Y = 0f;
+        var pos = GlobalPosition + (forward.LengthSquared() > 0.0001f ? forward.Normalized() : Vector3.Zero) * _crashDrift * dt;
+        RotateY(_crashSpin * dt);
+
+        if (RaycastToTerrain(out var gnd, out _))
+            pos.Y = gnd.Y + _aboveGround;
+        else
+            pos.Y -= _fallSpeed * dt;   // no ground found under it (off the map's edge): it still comes down
+        GlobalPosition = pos;
+
+        if (_aboveGround > 0f)
+            return;
+
+        RemoveFromGroup(EntityGroup.AIR_UNIT);
+        AddToGroup(EntityGroup.GROUND_UNIT);
+        Break(_crashCause);
     }
 
     private void HandleIdle()
@@ -358,7 +525,10 @@ public partial class Heli : MovableTeamEntity, IPassengers
             var exitDir = (new Vector3(_moveToCoords.X, GlobalPosition.Y, _moveToCoords.Y) - GlobalPosition).Normalized();
             foreach (var p in passengers)
             {
-                p.GlobalPosition = p.GlobalPosition + exitDir * 5f;
+                // Out of his seat, down onto the ground beside the heli, standing upright again.
+                var seat = p.GlobalPosition;
+                p.GlobalPosition = new Vector3(seat.X, GlobalPosition.Y, seat.Z) + exitDir * 5f;
+                p.GlobalRotation = new Vector3(0f, GlobalRotation.Y, 0f);
                 p.SetVisible(true);
             }
 
@@ -394,6 +564,9 @@ public partial class Heli : MovableTeamEntity, IPassengers
             var landAt = _moveToCoords + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * reach;
             // Out of the door one after another, a little below and beside the cabin.
             var from = GlobalPosition + new Vector3(Mathf.Cos(angle), -2f, Mathf.Sin(angle)) * 1.5f;
+
+            if (i < jumpers.Count)
+                jumpers[i].GlobalRotation = new Vector3(0f, GlobalRotation.Y, 0f);
 
             if (i >= jumpers.Count)
                 cargo[i - jumpers.Count].Parachute(from, landAt, _teamMembership);
@@ -431,7 +604,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
 
     public override void MoveAlong(IReadOnlyList<Vector2> waypoints)
     {
-        if (waypoints == null || waypoints.Count == 0)
+        if (waypoints == null || waypoints.Count == 0 || IsCrashing)
             return;
 
         // this is command from player directly, so forget everything and listen!

@@ -14,7 +14,7 @@ namespace tacticals.Code.Game;
 /// shoots only through the slits, and only a bullet that gets through one can reach him. The tower
 /// itself is never a target and does not wear down.
 /// </summary>
-public partial class SmallTower : TeamEntity, IBuildable, IPassengers
+public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
 {
     public const string SCENE_PATH = "res://Scenes/Structures/SmallTower.tscn";
     private const string IN_PROGRESS_SCENE_PATH = "res://Scenes/Structures/SmallTower_InProgress.tscn";
@@ -319,12 +319,59 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
         if (target.IsMemberOf(TeamMembership.NEUTRAL) || target.IsMemberOf(_teamMembership))
             return false;
 
+        return Sees(target);
+    }
+
+    public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
+        && Occupant is { } o && GodotObject.IsInstanceValid(o) && !o.IsInState(TeamEntityStates.TERMINATED);
+
+    public TeamEntity Watcher => Occupant;
+
+    /// <summary>What the occupant makes out through a slit: within AWARE_RADIUS of the cabin, in a window's arc, in sight.</summary>
+    public bool Sees(TeamEntity target)
+    {
+        if (Occupant == null || target == this || target == Occupant)
+            return false;
+
         var aim = target.GlobalPosition + Vector3.Up * AIM_HEIGHT;
         var eye = Eye;
         if (eye.DistanceTo(aim) > AWARE_RADIUS)
             return false;
 
         return TrySightThroughWindow(target, aim, out _);
+    }
+
+    /// <summary>A spot on the ground, looked at through a slit: in range, in a window's arc, no environment in the way.</summary>
+    public bool SeesPoint(Vector3 point)
+    {
+        if (Occupant == null || Eye.DistanceTo(point) > AWARE_RADIUS)
+            return false;
+
+        var exclude = new Godot.Collections.Array<Rid> { Occupant.GetRid() };
+        foreach (var window in WindowsFacing(point))
+            if (Sight.CanSeePoint(this, WindowEye(window), point, exclude))
+                return true;
+        return false;
+    }
+
+    /// <summary>The slits whose arc <paramref name="point"/> is in.</summary>
+    private IEnumerable<Vector3> WindowsFacing(Vector3 point)
+    {
+        var frame = PlacedFrame.Basis.Orthonormalized();
+        var toPoint = point - Eye;
+        toPoint.Y = 0f;
+        if (toPoint.LengthSquared() < 0.0001f)
+            yield break;
+        toPoint = toPoint.Normalized();
+
+        float minDot = Mathf.Cos(Mathf.DegToRad(WINDOW_HALF_ARC));
+        foreach (var window in WINDOWS)
+        {
+            var facing = frame * window;
+            facing.Y = 0f;
+            if (facing.Normalized().Dot(toPoint) >= minDot)
+                yield return window;
+        }
     }
 
     /// <summary>
@@ -334,21 +381,8 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers
     private bool TrySightThroughWindow(Node3D target, Vector3 aim, out Vector3 window)
     {
         window = default;
-        var frame = PlacedFrame.Basis.Orthonormalized();
-        var toAim = aim - Eye;
-        toAim.Y = 0f;
-        if (toAim.LengthSquared() < 0.0001f)
-            return false;
-        toAim = toAim.Normalized();
-
-        float minDot = Mathf.Cos(Mathf.DegToRad(WINDOW_HALF_ARC));
-        foreach (var candidate in WINDOWS)
+        foreach (var candidate in WindowsFacing(aim))
         {
-            var facing = frame * candidate;
-            facing.Y = 0f;
-            if (facing.Normalized().Dot(toAim) < minDot)
-                continue;
-
             if (!HasLineOfSight(WindowEye(candidate), target, aim))
                 continue;
 

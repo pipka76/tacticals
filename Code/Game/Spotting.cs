@@ -7,6 +7,8 @@ using tacticals.Code.Game;
 /// (or the offline game) decides it, so a client never learns more than its team saw:
 /// - Spotted: some unit of the team has the enemy in range and line of sight; the mark follows it.
 ///   A soldier on a Spot order sees much further, inside his binoculars' cone (Soldier.SpotCovers).
+///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
+///   in place of the soldier manning it.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
 /// - Dead: the team saw it die, or landed the killing hit (TeamEntity.LastHitBy); a skull for
@@ -133,9 +135,20 @@ public partial class Spotting : Node
 
 	private void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units)
 	{
+		// Posts look out with their own view; whoever mans one sees only through it.
+		var posts = new List<ILookout>();
+		var watchers = new HashSet<TeamEntity>();
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+		{
+			if (node is not ILookout post || node is not TeamEntity entity || !entity.IsMemberOf(team) || !post.IsWatching)
+				continue;
+			posts.Add(post);
+			watchers.Add(post.Watcher);
+		}
+
 		var spotters = new List<TeamEntity>();
 		foreach (var unit in units)
-			if (unit.IsMemberOf(team) && IsAlive(unit) && unit.IsVisibleInTree())
+			if (unit.IsMemberOf(team) && IsAlive(unit) && unit.IsVisibleInTree() && !watchers.Contains(unit))
 				spotters.Add(unit);
 
 		// Age what we have; expired marks go.
@@ -186,7 +199,7 @@ public partial class Spotting : Node
 						continue;
 					}
 				}
-				if (ghost && LooksAtSpot(spotters, mark.Position))
+				if (ghost && LooksAtSpot(spotters, posts, mark.Position))
 					known.Marks.Remove(id);
 				continue;
 			}
@@ -194,7 +207,7 @@ public partial class Spotting : Node
 			// Revived / reused node: judge its next death afresh.
 			known.HandledDead.Remove(id);
 
-			if (enemy.IsVisibleInTree() && IsSeenBy(spotters, enemy))
+			if (enemy.IsVisibleInTree() && IsSeenBy(spotters, posts, enemy))
 			{
 				known.Marks[id] = new EnemyMark
 				{
@@ -212,7 +225,7 @@ public partial class Spotting : Node
 				mark.Age = 0f;
 				known.Marks[id] = mark;
 			}
-			else if (ghost && LooksAtSpot(spotters, mark.Position))
+			else if (ghost && LooksAtSpot(spotters, posts, mark.Position))
 			{
 				// Taken while nobody watched: we only find out when we look where we left it.
 				known.Marks.Remove(id);
@@ -221,10 +234,13 @@ public partial class Spotting : Node
 	}
 
 	/// <summary>Whether a unit of the team has <paramref name="spot"/> in range and in view.</summary>
-	private static bool LooksAtSpot(List<TeamEntity> spotters, Vector2 spot)
+	private static bool LooksAtSpot(List<TeamEntity> spotters, List<ILookout> posts, Vector2 spot)
 	{
 		var map = Main3d.Current.Map;
 		var aim = new Vector3(spot.X, map.GetTerrainHeight(spot) + AimHeight, spot.Y);
+		foreach (var post in posts)
+			if (post.SeesPoint(aim))
+				return true;
 		foreach (var spotter in spotters)
 		{
 			var from = spotter.GlobalPosition;
@@ -261,8 +277,12 @@ public partial class Spotting : Node
 		return spotter is Soldier soldier && soldier.SpotCovers(point);
 	}
 
-	private static bool IsSeenBy(List<TeamEntity> spotters, TeamEntity enemy)
+	private static bool IsSeenBy(List<TeamEntity> spotters, List<ILookout> posts, TeamEntity enemy)
 	{
+		foreach (var post in posts)
+			if (post.Sees(enemy))
+				return true;
+
 		var target = enemy.GlobalPosition;
 		var aim = target + Vector3.Up * AimHeight;
 		foreach (var spotter in spotters)

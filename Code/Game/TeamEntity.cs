@@ -400,7 +400,7 @@ public partial class TeamEntity : CharacterBody3D
     }
 
     /// <summary>Team of whoever hit this last - the killer's, once it is dead (Spotting credits kills with it).</summary>
-    public TeamMembership? LastHitBy { get; private set; }
+    public TeamMembership? LastHitBy { get; protected set; }
 
     // Hits never add up: there are no hit points. Each hit is judged alone by its punch - the
     // projectile's Damage, an explosive's falling off with distance (ProjectileManager.Explode):
@@ -427,14 +427,31 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     public virtual float BlastSize => 0.5f;
 
+    /// <summary>
+    /// Whether a bullet of this punch that hits <paramref name="part"/> (the collider the ray met)
+    /// flies on through it without a verdict, to whatever is behind - a heli's hull, so the round
+    /// finds the crew or the engine inside (ProjectileManager). Never by default.
+    /// </summary>
+    public virtual bool LetsThrough(int punch, Node part) => false;
+
+    /// <summary>
+    /// A bullet landed on <paramref name="part"/>, a collider of this one with a meaning of its own
+    /// (a heli's engine). Return true when that settles the hit; false judges it as usual.
+    /// </summary>
+    protected virtual bool HitPart(Node part, int punch, TeamEntity shooter) => false;
+
     /// <param name="blast">An explosion's punch rather than a bullet's: it can wreck, never pierce.</param>
-    public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos, bool blast = false)
+    /// <param name="part">The collider a bullet hit, if known (see <see cref="HitPart"/>).</param>
+    public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos, bool blast = false, Node part = null)
     {
         if (IsInState(TeamEntityStates.TERMINATED) || IsQueuedForDeletion())
             return;
         if (pShooter != null && GodotObject.IsInstanceValid(pShooter))
             LastHitBy = pShooter.Team;
         HitTaken(pDamage, pShooter, hitPos);
+
+        if (!blast && part != null && HitPart(part, pDamage, pShooter))
+            return;
 
         if (pDamage >= BreakAt)
             Break(pShooter);

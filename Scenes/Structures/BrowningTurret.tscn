@@ -17,18 +17,23 @@ script = ExtResource("1_brtur")
 
 [node name="Gun" type="Node3D" parent="." unique_id=1377021954]
 
-[node name="TurretHead" parent="Gun" unique_id=882132562 instance=ExtResource("2_gkgb4")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0, 0)
+[node name="Elevation" type="Node3D" parent="Gun" unique_id=1377021960]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.805, 0)
 
-[node name="TurretBulletsOut" parent="Gun" unique_id=205039509 instance=ExtResource("3_sy840")]
+[node name="TurretHead" parent="Gun/Elevation" unique_id=882132562 instance=ExtResource("2_gkgb4")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, -0.805, 0)
 
-[node name="TurretBulletsIn" parent="Gun" unique_id=1652504484 instance=ExtResource("4_4kimr")]
+[node name="TurretBulletsOut" parent="Gun/Elevation" unique_id=205039509 instance=ExtResource("3_sy840")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.805, 0)
+
+[node name="TurretBulletsIn" parent="Gun/Elevation" unique_id=1652504484 instance=ExtResource("4_4kimr")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.805, 0)
 
 [node name="GunnerSpot" type="Marker3D" parent="Gun" unique_id=1377021955]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1.4)
 
-[node name="Muzzle" type="Marker3D" parent="Gun" unique_id=1377021958]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.04, -1.9)
+[node name="Muzzle" type="Marker3D" parent="Gun/Elevation" unique_id=1377021958]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.235, -1.9)
 
 [node name="PickBody" type="StaticBody3D" parent="." unique_id=1377021956]
 collision_layer = 16
