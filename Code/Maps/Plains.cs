@@ -26,11 +26,14 @@ public partial class Plains : Node3D, IGameMap
 		[UNIT_TANK] = "res://Scenes/Game/Tank.tscn",
 		[UNIT_HELI] = "res://Scenes/Game/Heli.tscn",
 		[UNIT_ARTILLERY] = "res://Scenes/Game/Artillery.tscn",
+		[UNIT_CRATE] = "res://Scenes/Structures/Crate.tscn",
 	};
 	public const string UNIT_SOLDIER = "soldier";
 	public const string UNIT_TANK = "tank";
 	public const string UNIT_HELI = "heli";
 	public const string UNIT_ARTILLERY = "artillery";
+	/// <summary>A crate; its content goes in the spawn data (SpawnNetworkCrate).</summary>
+	public const string UNIT_CRATE = "crate";
 
 	// Replicates units the game server creates to every player, under Entities.
 	private MultiplayerSpawner _spawner;
@@ -65,6 +68,121 @@ public partial class Plains : Node3D, IGameMap
 		return _spawner.Spawn(data) as TeamEntity;
 	}
 
+	/// <summary>Game server only: a neutral crate holding <paramref name="content"/>, replicated like a unit.</summary>
+	public Crate SpawnNetworkCrate(CrateContent content, Vector2 globalFlatPosition, string name)
+	{
+		var data = new Godot.Collections.Dictionary
+		{
+			["kind"] = UNIT_CRATE,
+			["team"] = (int)TeamMembership.NEUTRAL,
+			["owner"] = -1,
+			["content"] = (int)content,
+			["x"] = globalFlatPosition.X,
+			["z"] = globalFlatPosition.Y,
+			["name"] = name,
+		};
+		return _spawner.Spawn(data) as Crate;
+	}
+
+	/// <summary>Start corners sit this many blocks in from the map edges.</summary>
+	private const int SPAWN_INSET_BLOCKS = 10;
+	private const float SOLDIER_SPACING = 2f;
+	private const float VEHICLE_SPACING = 10f;
+	/// <summary>Vehicles park this far from the soldiers, towards the middle of the map.</summary>
+	private const float VEHICLE_OFFSET = 25f;
+	/// <summary>How far behind the soldiers (away from the middle of the map) the crates lie.</summary>
+	private const float CRATE_OFFSET = 8f;
+	private const float CRATE_SPACING = 3f;
+
+	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
+	public Vector2 SpawnPoint(int index)
+	{
+		float width = _map.Length * MapConstants.BLOCK_SIZE;
+		float height = _map[0].Length * MapConstants.BLOCK_SIZE;
+		float inset = SPAWN_INSET_BLOCKS * MapConstants.BLOCK_SIZE;
+		var corners = new[]
+		{
+			new Vector2(inset, inset),
+			new Vector2(width - inset, height - inset),
+			new Vector2(width - inset, inset),
+			new Vector2(inset, height - inset),
+		};
+		return NearestPassable(corners[index % corners.Length]);
+	}
+
+	/// <summary>Nearest cell ground units can stand on, not counting rivers (passable, but down in the riverbed).</summary>
+	public Vector2 NearestPassable(Vector2 point)
+	{
+		var field = _mgr;
+
+		var start = field.WorldToCell(point);
+		const int MAX_RADIUS = 20;
+		for (int r = 0; r <= MAX_RADIUS; r++)
+		{
+			for (int dx = -r; dx <= r; dx++)
+			{
+				for (int dy = -r; dy <= r; dy++)
+				{
+					// Only the ring at distance r; the inside was searched already.
+					if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+						continue;
+
+					var cell = new Vector2I(start.X + dx, start.Y + dy);
+					if (!field.IsPassable(cell, MovementDomain.Ground))
+						continue;
+
+					var world = field.CellToWorldCenter(cell);
+					int bx = (int)(world.X / MapConstants.BLOCK_SIZE), by = (int)(world.Y / MapConstants.BLOCK_SIZE);
+					if (bx < 0 || by < 0 || bx >= _map.Length || by >= _map[0].Length || _map[bx][by].BlockType == MapBlockType.RIVER)
+						continue;
+
+					return world;
+				}
+			}
+		}
+
+		return point;
+	}
+
+	/// <summary>
+	/// Spawns <paramref name="army"/> for <paramref name="team"/> around <paramref name="spawn"/>
+	/// through the unit spawner: soldiers on the spot, vehicles empty towards the middle of the map,
+	/// crates just behind. The game server for each player (BattleNetwork), and offline the Demo.
+	/// </summary>
+	/// <param name="nextName">Unique unit names (see SpawnNetworkUnit).</param>
+	public void SpawnArmy(TeamMembership team, Vector2 spawn, ArmySetup army, Func<string> nextName)
+	{
+		foreach (var pos in GameUtils.BuildRingScatterSlots(spawn, army.SoldierCount, SOLDIER_SPACING))
+			SpawnNetworkUnit(UNIT_SOLDIER, team, pos, nextName());
+
+		// Vehicles come empty, as offline: neutral until the player's soldiers get in, but owned by
+		// the player's team (parked on its map, hostile to the others).
+		var vehicles = Enumerable.Repeat(UNIT_TANK, army.TankCount)
+			.Concat(Enumerable.Repeat(UNIT_HELI, army.HeliCount))
+			.Concat(Enumerable.Repeat(UNIT_ARTILLERY, army.ArtiCount))
+			.ToList();
+		var middle = new Vector2(_map.Length, _map[0].Length) * MapConstants.BLOCK_SIZE / 2f;
+		var park = NearestPassable(spawn + (middle - spawn).Normalized() * VEHICLE_OFFSET);
+		var spots = GameUtils.BuildRingScatterSlots(park, vehicles.Count, VEHICLE_SPACING);
+		for (int i = 0; i < vehicles.Count; i++)
+			SpawnNetworkUnit(vehicles[i], TeamMembership.NEUTRAL, spots[i], nextName(), team);
+
+		// Crates lie in a ring just beyond the soldiers, ready to be dragged off.
+		var crates = Enumerable.Repeat(CrateContent.SMALL_TOWER, army.TowerCrateCount)
+			.Concat(Enumerable.Repeat(CrateContent.BROWNING_TURRET, army.TurretCrateCount))
+			.Concat(Enumerable.Repeat(CrateContent.GRENADES, army.GrenadeCrateCount))
+			.ToList();
+		var stack = NearestPassable(spawn - (middle - spawn).Normalized() * CRATE_OFFSET);
+		var crateSpots = GameUtils.BuildRingScatterSlots(stack, crates.Count, CRATE_SPACING);
+		for (int i = 0; i < crates.Count; i++)
+			SpawnNetworkCrate(crates[i], crateSpots[i], nextName());
+
+		if (army.MotoBikeCount > 0 || army.TruckCount > 0)
+			GD.Print($"Plains: {army.MotoBikeCount} motorbikes and {army.TruckCount} trucks skipped - no such units yet");
+
+		GD.Print($"Plains: spawned {army.SoldierCount} soldiers, {vehicles.Count} vehicles and {crates.Count} crates for {team}");
+	}
+
 	/// <summary>The spawner's custom spawn: runs on the server and, from the same data, on every player.</summary>
 	private Node CreateUnit(Variant data)
 	{
@@ -85,6 +203,8 @@ public partial class Plains : Node3D, IGameMap
 		// Only the server judges ownership (Spotting, targeting); players get it in the data anyway.
 		if (d.TryGetValue("owner", out var owner) && owner.AsInt32() >= 0)
 			unit.Owner = (TeamMembership)owner.AsInt32();
+		if (unit is Crate crate && d.TryGetValue("content", out var content))
+			crate.Content = (CrateContent)content.AsInt32();
 
 		var flat = new Vector2(d["x"].AsSingle(), d["z"].AsSingle());
 		// Entities is a plain Node, so the local position is the global one. Units settle onto

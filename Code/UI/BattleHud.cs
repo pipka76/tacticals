@@ -377,7 +377,10 @@ public partial class BattleHud : Control
 		_overhead.Update(OverheadIconsOf(_team.Value, map), FriendlyColor, SelectedColor);
 	}
 
-	/// <summary>Our units with their kind's icon (and badge), and the crates ours drag with what they hold.</summary>
+	/// <summary>
+	/// Our units with their kind's icon (and badge), and the crates ours drag with what they hold -
+	/// or that our heli dropped, with the parachute badge while they come down.
+	/// </summary>
 	private IEnumerable<(TeamEntity, Texture2D, Texture2D)> OverheadIconsOf(TeamMembership team, IGameMap map)
 	{
 		foreach (var entity in map.GetEntities(team))
@@ -388,8 +391,11 @@ public partial class BattleHud : Control
 		}
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
 		{
-			if (node is Crate crate && crate.Dragger is { } dragger && IsInstanceValid(dragger)
-				&& dragger.IsMemberOf(team))
+			if (node is not Crate crate)
+				continue;
+			if (crate.FallingFor == team)
+				yield return (crate, OverheadIcons.CrateIcon(crate.Content), ParachuteIcon);
+			else if (crate.Dragger is { } dragger && IsInstanceValid(dragger) && dragger.IsMemberOf(team))
 				yield return (crate, OverheadIcons.CrateIcon(crate.Content), null);
 		}
 	}

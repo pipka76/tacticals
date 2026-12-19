@@ -76,6 +76,10 @@ public partial class Soldier : MovableTeamEntity
 	private Vector2 _landAt;
 	/// <summary>The canopy on his back (Assets/Game/Parashute.glb), shown only while he comes down.</summary>
 	private Node3D _parachute;
+	/// <summary>What he is walking up to get into (BOARDING).</summary>
+	private TeamEntity _boardTarget;
+	/// <summary>Where he stood last frame, so BOARDING walks only while he actually moves (synced position, so every peer agrees).</summary>
+	private Vector3 _animLastPos;
 	/// <summary>Uniform blue of the model, for the blue team's parachute (whose own colour is a neutral grey).</summary>
 	private static readonly Color BlueTeamColor = new(0.093f, 0.18f, 0.397f);
 
@@ -119,7 +123,7 @@ public partial class Soldier : MovableTeamEntity
 			case TeamMembership.RED: color = Colors.Red; break;
 			case TeamMembership.GREEN: color = Colors.Green; break;
 			default:
-				TintParachute(BlueTeamColor);
+				TintParachute(GetNodeOrNull("Parachute"), BlueTeamColor);
 				return;
 		}
 
@@ -131,13 +135,23 @@ public partial class Soldier : MovableTeamEntity
 			unique.AlbedoColor = color;
 			mesh.SetSurfaceOverrideMaterial(2, unique);
 		}
-		TintParachute(color);
+		TintParachute(GetNodeOrNull("Parachute"), color);
 	}
 
-	/// <summary>Colours the parachute's TeamColour surface (a copy of its material, per soldier).</summary>
-	private void TintParachute(Color color)
+	/// <summary>A team's colour as the uniforms and parachutes show it (blue is the uniform's own).</summary>
+	public static Color TeamColor(TeamMembership team) => team switch
 	{
-		var node = GetNodeOrNull<Node>("Parachute");
+		TeamMembership.RED => Colors.Red,
+		TeamMembership.GREEN => Colors.Green,
+		_ => BlueTeamColor,
+	};
+
+	/// <summary>
+	/// Colours a parachute's TeamColour surface (an instance of Assets/Game/Parashute.glb, a soldier's
+	/// or a crate's) with a copy of its material, so the tint isn't shared.
+	/// </summary>
+	public static void TintParachute(Node node, Color color)
+	{
 		if (node == null)
 			return;
 
@@ -227,6 +241,13 @@ public partial class Soldier : MovableTeamEntity
 		if (IsInState(TeamEntityStates.SPOT))
 		{
 			HandleSpot(delta);
+			return;
+		}
+
+		if (IsInState(TeamEntityStates.BOARDING))
+		{
+			ResetLookout();
+			HandleBoarding(delta);
 			return;
 		}
 
@@ -510,6 +531,85 @@ public partial class Soldier : MovableTeamEntity
 		ResetLookout();
 		RotateTowards(new Vector3(point.X, 0, point.Y));
 		Mute();
+	}
+
+	/// <summary>
+	/// Board order: gets into <paramref name="target"/> (or hooks up a crate), walking up to it
+	/// first if it is out of reach. A direct player order, so whatever was queued is dropped; in
+	/// the air it waits for the landing.
+	/// </summary>
+	public void GetInto(TeamEntity target)
+	{
+		if (target == null || target is not IPassengers || IsInState(TeamEntityStates.TERMINATED) || IsInState(TeamEntityStates.BOARDED))
+			return;
+
+		ClearPendingStates();
+		if (IsAirborne)
+		{
+			EnqueueState(TeamEntityStates.BOARDING, target);
+			return;
+		}
+
+		_enemyTarget = null;
+		ResetLookout();
+		Mute();
+		// Already in reach: in at once, as before.
+		if (TryBoard(target))
+		{
+			if (!IsInState(TeamEntityStates.BOARDED))
+				SetNewState(TeamEntityStates.IDLE);
+			return;
+		}
+
+		_boardTarget = target;
+		SetNewState(TeamEntityStates.BOARDING);
+	}
+
+	private void HandleBoarding(double delta)
+	{
+		var target = _boardTarget;
+		if (target == null || !GodotObject.IsInstanceValid(target) || target.IsQueuedForDeletion()
+			|| target.IsInState(TeamEntityStates.TERMINATED) || target is not IPassengers carrier)
+		{
+			_boardTarget = null;
+			TransitionToNextState();
+			return;
+		}
+
+		if (TryBoard(target))
+		{
+			_boardTarget = null;
+			// A vehicle or a post put him in BOARDED; a crate leaves him on foot, dragging it.
+			if (IsInState(TeamEntityStates.BOARDING))
+				TransitionToNextState();
+			return;
+		}
+
+		var here = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+		var there = new Vector2(target.GlobalPosition.X, target.GlobalPosition.Z);
+		float reach = carrier.BoardReach;
+		if (here.DistanceTo(there) <= reach)
+		{
+			// In reach on the ground but not in: a heli coming down is waited for under it;
+			// anything else turned him away (full, the enemy's, a crate already in tow).
+			if (target is Heli && target.IsInState(TeamEntityStates.LANDING))
+			{
+				RotateTowards(new Vector3(there.X, 0, there.Y));
+				return;
+			}
+
+			_boardTarget = null;
+			TransitionToNextState();
+			return;
+		}
+
+		// A tower or turret stands on closed ground: head for the spot its builders work from.
+		var site = target is Crate ? null : BuildSite.FindFrom(target);
+		var goal = site?.WorkSpotFor(here) ?? there;
+		var goalFlat = new Vector3(goal.X, 0, goal.Y);
+		var step = StepTowards(goalFlat, delta, MOVE_SPEED, out _, out _);
+		if (step == StepResult.Moved)
+			RotateTowards(goalFlat);
 	}
 
 	/// <summary>Coming down under a parachute: orders wait in his queue until he lands.</summary>
@@ -814,6 +914,8 @@ public partial class Soldier : MovableTeamEntity
 			_buildSite = nextState.Item2 as BuildSite;
 		if (nextState.Item1 == TeamEntityStates.SPOT && nextState.Item2 is Vector2 spotAt)
 			_spotAt = spotAt;
+		if (nextState.Item1 == TeamEntityStates.BOARDING)
+			_boardTarget = nextState.Item2 as TeamEntity;
 		if (nextState.Item1 == TeamEntityStates.ARMING)
 		{
 			_armCrate = nextState.Item2 as Crate;
@@ -866,6 +968,17 @@ public partial class Soldier : MovableTeamEntity
 			if (_animPlayer.CurrentAnimation != "Walking")
 				_animPlayer.Play("Walking");
 		}
+
+		// Walking up to get in, or waiting under a landing heli: from his synced position, so
+		// every peer tells the two apart.
+		if (IsInState(TeamEntityStates.BOARDING))
+		{
+			var moved = new Vector2(GlobalPosition.X - _animLastPos.X, GlobalPosition.Z - _animLastPos.Z).LengthSquared() > 0.0001f;
+			var anim = moved ? "Walking" : "Idle";
+			if (_animPlayer.CurrentAnimation != anim)
+				_animPlayer.Play(anim);
+		}
+		_animLastPos = GlobalPosition;
 
 		if (IsInState(TeamEntityStates.TERMINATED))
 		{

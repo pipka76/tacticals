@@ -19,5 +19,7 @@ public enum TeamEntityStates
     /// <summary>Vehicle at the Deploy point letting out everyone beyond its crew; payload is the Vector2 point.</summary>
     DEPLOYING,
     /// <summary>Soldier coming down under a parachute after a heli's Deploy. Can be hit, never shoots.</summary>
-    PARACHUTE
+    PARACHUTE,
+    /// <summary>Soldier walking up to something to get into (or hook up a crate); payload is the TeamEntity. Gets in once in its reach.</summary>
+    BOARDING
 }

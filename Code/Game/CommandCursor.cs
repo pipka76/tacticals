@@ -29,6 +29,7 @@ public partial class CommandCursor : Node3D
     private static readonly Color BUILD_COLOR = new Color(1.00f, 0.90f, 0.35f);
     private static readonly Color FIRE_COLOR = new Color(1.00f, 0.30f, 0.25f);
     private static readonly Color DEPLOY_COLOR = new Color(0.45f, 0.85f, 0.45f);
+    private static readonly Color LAND_COLOR = new Color(0.35f, 0.85f, 0.85f);
     private static readonly Color SPOT_COLOR = new Color(0.95f, 0.85f, 0.30f);
     private static readonly Color NO_FIRE_COLOR = new Color(0.55f, 0.55f, 0.55f);
     private static readonly Color BLOCKED_COLOR = new Color(1.00f, 0.25f, 0.20f);
@@ -80,7 +81,7 @@ public partial class CommandCursor : Node3D
                     break;
 
                 // Exit drops passengers on a spot rather than travelling to it - mark the spot.
-                // Spot is looked at, not walked to: the same cross.
+                // Spot is looked at, not walked to: the same cross. Land sets down on the spot: the cross too.
                 // Deploy drops its load around the spot: a wider ring, like patrol, and the cross.
                 case CommandMode.Deploy:
                     _overlay.CircleOutlineAt(hitPos, hitNormal, radius * 1.6f, new Color(color, OUTLINE_ALPHA * 0.6f));
@@ -89,6 +90,7 @@ public partial class CommandCursor : Node3D
 
                 case CommandMode.Exit:
                 case CommandMode.Spot:
+                case CommandMode.Land:
                     _overlay.CrossAt(hitPos, hitNormal, radius * 0.7f, new Color(color, OUTLINE_ALPHA));
                     break;
             }
@@ -128,6 +130,7 @@ public partial class CommandCursor : Node3D
             case CommandMode.Fire: color = FIRE_COLOR; return true;
             case CommandMode.Spot: color = SPOT_COLOR; return true;
             case CommandMode.Deploy: color = DEPLOY_COLOR; return true;
+            case CommandMode.Land: color = LAND_COLOR; return true;
             // Plain selection is a click on a unit, not on the ground - a ground marker would only
             // be noise.
             default: color = default; return false;

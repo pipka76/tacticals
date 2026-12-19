@@ -13,7 +13,6 @@
 [ext_resource type="PackedScene" uid="uid://dsd5vlsrknp3t" path="res://Scenes/Menus/OptionsMenu.tscn" id="26_vq855"]
 [ext_resource type="PackedScene" uid="uid://bh0dy7bnvlx7l" path="res://Scenes/Menus/LeaderboardMenu.tscn" id="27_cv53x"]
 [ext_resource type="PackedScene" uid="uid://dhnokjolswbl1" path="res://Scenes/Menus/LoginMenu.tscn" id="28_ifjwx"]
-[ext_resource type="PackedScene" uid="uid://b7armygrid0001" path="res://Scenes/Menus/ArmyGrid.tscn" id="29_armygrid"]
 
 [node name="StartMenu" type="Control"]
 layout_mode = 3
@@ -92,10 +91,6 @@ size_flags_horizontal = 8
 size_flags_vertical = 0
 theme_override_font_sizes/font_size = 24
 text = "LOGIN/REGISTER"
-
-[node name="ArmyGrid" parent="StartMenuContents/VBoxContainer" instance=ExtResource("29_armygrid")]
-custom_minimum_size = Vector2(0, 850)
-layout_mode = 2
 
 [node name="PopupMenu" type="HBoxContainer" parent="StartMenuContents"]
 visible = false

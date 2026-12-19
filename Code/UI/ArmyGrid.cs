@@ -2,9 +2,12 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using tacticals.Code.Game;
 
 /// <summary>
-/// The army setup grid with its unit catalog: pick a unit, click a cell to place it.
+/// The army setup grid with its unit catalog: pick a unit or crate, click a cell to place it,
+/// right click a placed one to take it away. Drawn with the in-game icons (the minimap's unit
+/// icons, the crates' content icons) in the command palette's style.
 /// Used by StartMenu and PrepareForBattle; the layout moves between them as a string (GetLayout/SetLayout).
 /// </summary>
 public partial class ArmyGrid : VBoxContainer
@@ -13,6 +16,7 @@ public partial class ArmyGrid : VBoxContainer
     private const int ARMY_GRID_COLS = 10;
 
     // Low byte is the number of grid cells the unit takes: 1 = 1x1, 2 = 2x1, 4 = 2x2.
+    // The values are what saved layouts carry: never renumber them.
     private enum UnitType
     {
         NONE = 0,
@@ -22,8 +26,36 @@ public partial class ArmyGrid : VBoxContainer
         TRUCK = 0x0404,
         HELICOPTER = 0x0502,
         ARTILERY = 0x0604,
-        TRASH = 0x0700
+        TRASH = 0x0700,
+        CRATE_TOWER = 0x0801,
+        CRATE_TURRET = 0x0901,
+        CRATE_GRENADES = 0x0A01,
     }
+
+    /// <summary>One entry of the catalog: what it places, its name and its in-game icon.</summary>
+    private record CatalogEntry(UnitType Unit, string Name, string IconPath, bool IsCrate);
+
+    /// <summary>What can be picked, in catalog order. A layout's units not listed here are dropped.</summary>
+    private static readonly CatalogEntry[] Catalog =
+    {
+        new(UnitType.SOLDIER, "Soldier", "res://Assets/UI/Minimap/Soldier.svg", false),
+        new(UnitType.TANK, "Tank", "res://Assets/UI/Minimap/Tank.svg", false),
+        new(UnitType.HELICOPTER, "Helicopter", "res://Assets/UI/Minimap/Heli.svg", false),
+        new(UnitType.ARTILERY, "Artillery", "res://Assets/UI/Minimap/Artillery.svg", false),
+        new(UnitType.CRATE_TOWER, "Tower crate", "res://Assets/UI/Crates/SmallTower.svg", true),
+        new(UnitType.CRATE_TURRET, "Turret crate", "res://Assets/UI/Crates/BrowningTurret.svg", true),
+        new(UnitType.CRATE_GRENADES, "Grenade crate", "res://Assets/UI/Crates/Grenades.svg", true),
+    };
+
+    // Same defaults as BattleHud's palette, so the menu and the battle look alike.
+    [Export] public Color FriendlyColor = new(0.2f, 0.6f, 1f);
+    [Export] public Color CrateColor = new(0.95f, 0.78f, 0.35f);
+    [Export] public Color SelectedColor = new(0.7f, 0.95f, 1f);
+    [Export] public Color CellColor = new(0f, 0f, 0f, 0.35f);
+    [Export] public Color LineColor = new(1f, 1f, 1f, 0.08f);
+    [Export] public Color PlaceOkColor = new(0.4f, 1f, 0.5f, 0.35f);
+    [Export] public Color PlaceBadColor = new(1f, 0.3f, 0.3f, 0.35f);
+    [Export] public int CatalogSlotSize = 72;
 
     private record UnitPlacement
     {
@@ -34,67 +66,80 @@ public partial class ArmyGrid : VBoxContainer
     // One placed unit, anchored at its top-left cell; what GetLayout/SetLayout carry.
     private record PlacedUnit(UnitType Unit, int Row, int Col);
 
+    /// <summary>The player placed or removed a unit (not raised by SetLayout).</summary>
+    public event Action LayoutChanged;
+
+    private bool _editable = true;
+
+    /// <summary>False once the army is sent (Deploy): the grid is shown but can't be changed.</summary>
+    public bool Editable
+    {
+        get => _editable;
+        set
+        {
+            _editable = value;
+            if (!value)
+                _selectedUnit = UnitType.NONE;
+            foreach (var (button, _, _) in _slots.Values)
+                button.Disabled = !value;
+            _hoverCell = new Vector2I(-1, -1);
+            if (IsNodeReady())
+                Refresh();
+        }
+    }
+
     private UnitPlacement[][] _army;
     private Panel _gridPanel;
+    private HBoxContainer _catalogSlots;
+    private Label _summary;
     private UnitType _selectedUnit;
     private int _unitId;
-    private bool _forceRefresh = false;
+    /// <summary>The cell under the mouse, or (-1, -1) when it is off the grid.</summary>
+    private Vector2I _hoverCell = new(-1, -1);
+    private readonly Dictionary<UnitType, Texture2D> _icons = new();
+    private readonly Dictionary<UnitType, (Button Button, TextureRect Icon, Label Count)> _slots = new();
+    private StyleBoxFlat _slotNormal, _slotHover, _slotArmed, _unitBox;
 
     public override void _Ready()
     {
         _gridPanel = GetNode<Panel>("GridPanel");
+        _catalogSlots = GetNode<HBoxContainer>("Catalog/Slots");
+        _summary = GetNode<Label>("Summary");
+
+        _slotNormal = SlotStyle(new Color(0, 0, 0, 0.55f));
+        _slotHover = SlotStyle(new Color(0.15f, 0.15f, 0.15f, 0.75f));
+        _slotArmed = SlotStyle(new Color(0.1f, 0.3f, 0.5f, 0.85f));
+        _unitBox = SlotStyle(new Color(0.05f, 0.08f, 0.12f, 0.85f));
+
+        foreach (var entry in Catalog)
+            _icons[entry.Unit] = GD.Load<Texture2D>(entry.IconPath);
+
+        _gridPanel.AddThemeStyleboxOverride("panel", SlotStyle(new Color(0, 0, 0, 0.25f)));
+        _gridPanel.Draw += DrawGrid;
+        _gridPanel.GuiInput += OnGridPanelInput;
+        _gridPanel.MouseExited += () => SetHoverCell(new Vector2I(-1, -1));
+
+        BuildCatalog();
         ArmyGridInit();
+        Refresh();
     }
 
     private void ArmyGridInit()
     {
-        _selectedUnit = UnitType.NONE;
         _unitId = 0;
         _army = new UnitPlacement[ARMY_GRID_ROWS][];
         for (int r = 0; r < ARMY_GRID_ROWS; r++)
         {
             _army[r] = new UnitPlacement[ARMY_GRID_COLS];
             for (int c = 0; c < ARMY_GRID_COLS; c++)
-            {
-                _army[r][c] = new UnitPlacement()
-                {
-                    Unit = UnitType.NONE,
-                    Id = 0
-                };
-            }
+                _army[r][c] = new UnitPlacement { Unit = UnitType.NONE, Id = 0 };
         }
-    }
-
-    public override void _Process(double delta)
-    {
-        if (_forceRefresh)
-        {
-            DrawArmy();
-            _forceRefresh = false;
-        }
-    }
-
-    private void OnResized()
-    {
-        _forceRefresh = true;
     }
 
     /// <summary>Placed units as a string, to hand to another ArmyGrid with SetLayout.</summary>
     public string GetLayout()
     {
-        var units = new List<PlacedUnit>();
-        var seen = new HashSet<int>();
-        for (int r = 0; r < ARMY_GRID_ROWS; r++)
-        {
-            for (int c = 0; c < ARMY_GRID_COLS; c++)
-            {
-                var placement = _army[r][c];
-                // Row-major order reaches a unit's top-left cell first.
-                if (placement.Unit != UnitType.NONE && seen.Add(placement.Id))
-                    units.Add(new PlacedUnit(placement.Unit, r, c));
-            }
-        }
-
+        var units = PlacedUnits().Select(p => new PlacedUnit(p.Unit, p.Row, p.Col)).ToList();
         return System.Text.Json.JsonSerializer.Serialize(units);
     }
 
@@ -106,26 +151,23 @@ public partial class ArmyGrid : VBoxContainer
             var units = System.Text.Json.JsonSerializer.Deserialize<List<PlacedUnit>>(layout);
             foreach (var u in units)
             {
+                // Units the catalog no longer offers (motorcycle, truck) are dropped.
+                if (!Catalog.Any(e => e.Unit == u.Unit))
+                    continue;
                 var coords = new Vector2I(u.Col, u.Row);
                 if (IsEnoughSpaceForUnit(coords, u.Unit))
                     PlaceUnit(coords, u.Unit);
             }
         }
 
-        _forceRefresh = true;
+        Refresh();
     }
 
     public ArmySetup ToArmySetup()
     {
         ArmySetup aSetup = new ArmySetup();
 
-        // Count units, not cells: a multi-cell unit shares one Id across its cells.
-        var units = _army.SelectMany(row => row)
-            .Where(p => p.Unit != UnitType.NONE)
-            .GroupBy(p => p.Id)
-            .Select(g => g.First().Unit);
-
-        foreach (var unit in units)
+        foreach (var (unit, _, _) in PlacedUnits())
         {
             switch (unit)
             {
@@ -135,17 +177,20 @@ public partial class ArmyGrid : VBoxContainer
                 case UnitType.TANK:
                     aSetup.TankCount++;
                     break;
-                case UnitType.MOTORCYCLE:
-                    aSetup.MotoBikeCount++;
-                    break;
-                case UnitType.TRUCK:
-                    aSetup.TruckCount++;
-                    break;
                 case UnitType.HELICOPTER:
                     aSetup.HeliCount++;
                     break;
                 case UnitType.ARTILERY:
                     aSetup.ArtiCount++;
+                    break;
+                case UnitType.CRATE_TOWER:
+                    aSetup.TowerCrateCount++;
+                    break;
+                case UnitType.CRATE_TURRET:
+                    aSetup.TurretCrateCount++;
+                    break;
+                case UnitType.CRATE_GRENADES:
+                    aSetup.GrenadeCrateCount++;
                     break;
             }
         }
@@ -153,181 +198,285 @@ public partial class ArmyGrid : VBoxContainer
         return aSetup;
     }
 
-    private void DrawArmy()
+    /// <summary>Every placed unit once, at its top-left cell (row-major order reaches it first).</summary>
+    private IEnumerable<(UnitType Unit, int Row, int Col)> PlacedUnits()
     {
-        // Clear existing grid children
-        foreach (Node child in _gridPanel.GetChildren())
-        {
-            _gridPanel.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        var colW = _gridPanel.Size.X / ARMY_GRID_COLS;
-        var rowH = _gridPanel.Size.Y / ARMY_GRID_ROWS;
-
+        var seen = new HashSet<int>();
         for (int r = 0; r < ARMY_GRID_ROWS; r++)
-        {
             for (int c = 0; c < ARMY_GRID_COLS; c++)
             {
                 var placement = _army[r][c];
-                if (placement.Unit == UnitType.NONE)
-                    continue;
-
-                string texturePath;
-                switch (placement.Unit)
-                {
-                    case UnitType.SOLDIER:
-                        texturePath = "res://Assets/UI/SoldierUnit.png";
-                        break;
-                    case UnitType.TANK:
-                        texturePath = "res://Assets/UI/TankUnit.png";
-                        break;
-                    case UnitType.MOTORCYCLE:
-                        texturePath = "res://Assets/UI/MotorcycleUnit.png";
-                        break;
-                    case UnitType.TRUCK:
-                        texturePath = "res://Assets/UI/TruckUnit.png";
-                        break;
-                    case UnitType.HELICOPTER:
-                        texturePath = "res://Assets/UI/HelicopterUnit.png";
-                        break;
-                    case UnitType.ARTILERY:
-                        texturePath = "res://Assets/UI/ArtileryUnit.png";
-                        break;
-                    default:
-                        continue;
-                }
-
-                var texture = GD.Load<Texture2D>(texturePath);
-                if (texture == null)
-                    continue;
-
-                var unitRect = new TextureRect
-                {
-                    Texture = texture,
-                    Position = new Vector2(c * colW, r * rowH),
-                    Size = new Vector2(colW, rowH),
-                    StretchMode = TextureRect.StretchModeEnum.Scale
-                };
-                _gridPanel.AddChild(unitRect);
+                if (placement.Unit != UnitType.NONE && seen.Add(placement.Id))
+                    yield return (placement.Unit, r, c);
             }
+    }
+
+    #region Catalog
+
+    private void BuildCatalog()
+    {
+        foreach (Node child in _catalogSlots.GetChildren())
+            child.QueueFree();
+        _slots.Clear();
+
+        bool cratesStarted = false;
+        foreach (var entry in Catalog)
+        {
+            if (entry.IsCrate && !cratesStarted)
+            {
+                cratesStarted = true;
+                _catalogSlots.AddChild(new VSeparator { CustomMinimumSize = new Vector2(16, 0) });
+            }
+            _catalogSlots.AddChild(CreateSlot(entry));
         }
     }
 
-    private void OnUnitSelected(bool toggledOn, string unitId)
+    /// <summary>One catalog slot, like a command palette slot: the icon, its size, how many are placed.</summary>
+    private Button CreateSlot(CatalogEntry entry)
     {
-        if (toggledOn)
+        var (w, h) = Footprint(entry.Unit);
+        var button = new Button
         {
-            _selectedUnit = ConvertToUnitType(unitId);
+            CustomMinimumSize = new Vector2(CatalogSlotSize, CatalogSlotSize),
+            FocusMode = FocusModeEnum.None,
+            TooltipText = $"{entry.Name} ({w}x{h})",
+        };
+        button.AddThemeStyleboxOverride("normal", _slotNormal);
+        button.AddThemeStyleboxOverride("hover", _slotHover);
+        button.AddThemeStyleboxOverride("pressed", _slotArmed);
+        button.AddThemeStyleboxOverride("disabled", _slotNormal);
+        button.Pressed += () => SelectUnit(_selectedUnit == entry.Unit ? UnitType.NONE : entry.Unit);
+
+        var icon = new TextureRect
+        {
+            Texture = _icons[entry.Unit],
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        icon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        const int pad = 10;
+        icon.OffsetLeft = icon.OffsetTop = pad;
+        icon.OffsetRight = icon.OffsetBottom = -pad;
+        button.AddChild(icon);
+
+        var size = OutlinedLabel($"{w}x{h}", 11);
+        size.Position = new Vector2(4, 1);
+        button.AddChild(size);
+
+        var count = OutlinedLabel("", 13);
+        count.HorizontalAlignment = HorizontalAlignment.Right;
+        count.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
+        count.GrowHorizontal = GrowDirection.Begin;
+        count.GrowVertical = GrowDirection.Begin;
+        count.OffsetRight = -4;
+        count.OffsetBottom = -1;
+        button.AddChild(count);
+
+        _slots[entry.Unit] = (button, icon, count);
+        return button;
+    }
+
+    private void SelectUnit(UnitType unit)
+    {
+        _selectedUnit = unit;
+        Refresh();
+    }
+
+    private static Label OutlinedLabel(string text, int fontSize)
+    {
+        var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_outline_color", Colors.Black);
+        return label;
+    }
+
+    #endregion
+
+    /// <summary>Redraws the grid and brings the catalog (armed slot, counts) and the summary up to date.</summary>
+    private void Refresh()
+    {
+        var counts = PlacedUnits().GroupBy(p => p.Unit).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var entry in Catalog)
+        {
+            var (button, icon, count) = _slots[entry.Unit];
+            bool armed = entry.Unit == _selectedUnit;
+            button.AddThemeStyleboxOverride("normal", armed ? _slotArmed : _slotNormal);
+            button.AddThemeStyleboxOverride("hover", armed ? _slotArmed : _slotHover);
+            icon.Modulate = armed ? SelectedColor : ColorOf(entry.Unit);
+            count.Text = counts.TryGetValue(entry.Unit, out var n) ? $"×{n}" : "";
         }
+
+        var parts = Catalog.Where(e => counts.ContainsKey(e.Unit)).Select(e => $"{counts[e.Unit]} {e.Name.ToLowerInvariant()}{(counts[e.Unit] > 1 ? "s" : "")}");
+        var summary = string.Join(", ", parts);
+        _summary.Text = (summary.Length > 0 ? summary : "Empty army")
+            + "   ·   Left click: place   ·   Right click: remove";
+        _gridPanel.QueueRedraw();
+    }
+
+    #region Grid
+
+    private void DrawGrid()
+    {
+        var cell = CellSize();
+        const float gap = 2f;
+
+        for (int r = 0; r < ARMY_GRID_ROWS; r++)
+            for (int c = 0; c < ARMY_GRID_COLS; c++)
+                if (_army[r][c].Unit == UnitType.NONE)
+                    _gridPanel.DrawRect(new Rect2(new Vector2(c, r) * cell + Vector2.One * gap, cell - Vector2.One * gap * 2), CellColor);
+
+        for (int c = 1; c < ARMY_GRID_COLS; c++)
+            _gridPanel.DrawLine(new Vector2(c * cell.X, 0), new Vector2(c * cell.X, _gridPanel.Size.Y), LineColor);
+        for (int r = 1; r < ARMY_GRID_ROWS; r++)
+            _gridPanel.DrawLine(new Vector2(0, r * cell.Y), new Vector2(_gridPanel.Size.X, r * cell.Y), LineColor);
+
+        foreach (var (unit, row, col) in PlacedUnits())
+        {
+            var (w, h) = Footprint(unit);
+            var rect = new Rect2(new Vector2(col, row) * cell + Vector2.One * gap, new Vector2(w, h) * cell - Vector2.One * gap * 2);
+            bool hovered = _hoverCell.X >= 0 && _army[_hoverCell.Y][_hoverCell.X].Id == _army[row][col].Id;
+            _gridPanel.DrawStyleBox(hovered ? _slotHover : _unitBox, rect);
+            DrawIcon(unit, rect, ColorOf(unit));
+        }
+
+        // Where the armed unit would go, green if it fits.
+        if (_hoverCell.X >= 0 && _selectedUnit != UnitType.NONE)
+        {
+            var (w, h) = Footprint(_selectedUnit);
+            bool fits = IsEnoughSpaceForUnit(_hoverCell, _selectedUnit);
+            var size = new Vector2(Math.Min(w, ARMY_GRID_COLS - _hoverCell.X), Math.Min(h, ARMY_GRID_ROWS - _hoverCell.Y));
+            var rect = new Rect2(new Vector2(_hoverCell.X, _hoverCell.Y) * cell + Vector2.One * gap, size * cell - Vector2.One * gap * 2);
+            _gridPanel.DrawRect(rect, fits ? PlaceOkColor : PlaceBadColor);
+            if (fits)
+                DrawIcon(_selectedUnit, rect, new Color(SelectedColor, 0.5f));
+        }
+
+    }
+
+    /// <summary>The unit's icon, centred in <paramref name="rect"/> at its aspect, with some margin.</summary>
+    private void DrawIcon(UnitType unit, Rect2 rect, Color color)
+    {
+        if (!_icons.TryGetValue(unit, out var texture) || texture == null)
+            return;
+        var side = Math.Min(rect.Size.X, rect.Size.Y) * 0.8f;
+        var texSize = texture.GetSize();
+        var scale = side / Math.Max(texSize.X, texSize.Y);
+        var size = texSize * scale;
+        _gridPanel.DrawTextureRect(texture, new Rect2(rect.GetCenter() - size / 2, size), false, color);
+    }
+
+    private Color ColorOf(UnitType unit) => Catalog.FirstOrDefault(e => e.Unit == unit)?.IsCrate == true ? CrateColor : FriendlyColor;
+
+    private Vector2 CellSize() => new(_gridPanel.Size.X / ARMY_GRID_COLS, _gridPanel.Size.Y / ARMY_GRID_ROWS);
+
+    private Vector2I CellAt(Vector2 local)
+    {
+        var cell = CellSize();
+        if (local.X < 0 || local.Y < 0 || local.X >= _gridPanel.Size.X || local.Y >= _gridPanel.Size.Y)
+            return new Vector2I(-1, -1);
+        return new Vector2I(
+            Mathf.Clamp((int)(local.X / cell.X), 0, ARMY_GRID_COLS - 1),
+            Mathf.Clamp((int)(local.Y / cell.Y), 0, ARMY_GRID_ROWS - 1));
+    }
+
+    private void SetHoverCell(Vector2I cell)
+    {
+        if (cell == _hoverCell)
+            return;
+        _hoverCell = cell;
+        _gridPanel.QueueRedraw();
     }
 
     private void OnGridPanelInput(InputEvent @event)
     {
+        if (!_editable)
+            return;
+
+        if (@event is InputEventMouseMotion motion)
+            SetHoverCell(CellAt(motion.Position));
+
         if (@event is InputEventMouseButton mb && mb.Pressed)
         {
-            Vector2 localPos = _gridPanel.GetLocalMousePosition();
-            int col = (int)(localPos.X / _gridPanel.Size.X * ARMY_GRID_COLS);
-            int row = (int)(localPos.Y / _gridPanel.Size.Y * ARMY_GRID_ROWS);
-            row = Mathf.Clamp(row, 0, ARMY_GRID_ROWS - 1);
-            col = Mathf.Clamp(col, 0, ARMY_GRID_COLS - 1);
-            ProcessGridClick(row, col);
+            var coords = CellAt(mb.Position);
+            if (coords.X < 0)
+                return;
+
+            if (mb.ButtonIndex == MouseButton.Right)
+                RemoveUnit(coords);
+            else if (mb.ButtonIndex == MouseButton.Left)
+            {
+                if (_selectedUnit == UnitType.NONE)
+                    return;
+                if (!IsEnoughSpaceForUnit(coords, _selectedUnit))
+                    return;
+                PlaceUnit(coords, _selectedUnit);
+            }
+            else
+                return;
+            Refresh();
+            LayoutChanged?.Invoke();
         }
     }
+
+    #endregion
+
+    /// <summary>Width and height in cells, from the low byte of the unit type.</summary>
+    private static (int W, int H) Footprint(UnitType uType) => ((int)uType & 0xFF) switch
+    {
+        2 => (2, 1),
+        4 => (2, 2),
+        _ => (1, 1),
+    };
 
     private bool IsEnoughSpaceForUnit(Vector2I coords, UnitType uType)
     {
-        if (uType == UnitType.TRASH)
-            return true;
-
-        if (_army[coords.Y][coords.X].Unit != UnitType.NONE)
+        if (uType == UnitType.NONE || uType == UnitType.TRASH)
             return false;
 
-        int tileSize = (int)uType & 0xFF;
-        switch (tileSize)
-        {
-            case 1:
-                return true;
-            case 2:
-                if ((coords.X + 1) >= ARMY_GRID_COLS) return false;
-                return (_army[coords.Y][coords.X + 1].Unit == UnitType.NONE);
-            case 4:
-                if ((coords.X + 1) >= ARMY_GRID_COLS) return false;
-                if ((coords.Y + 1) >= ARMY_GRID_ROWS) return false;
-                return (_army[coords.Y][coords.X + 1].Unit == UnitType.NONE) && (_army[coords.Y + 1][coords.X].Unit == UnitType.NONE) && (_army[coords.Y + 1][coords.X + 1].Unit == UnitType.NONE);
-            default: return false;
-        }
+        var (w, h) = Footprint(uType);
+        if (coords.X < 0 || coords.Y < 0 || coords.X + w > ARMY_GRID_COLS || coords.Y + h > ARMY_GRID_ROWS)
+            return false;
+
+        for (int r = coords.Y; r < coords.Y + h; r++)
+            for (int c = coords.X; c < coords.X + w; c++)
+                if (_army[r][c].Unit != UnitType.NONE)
+                    return false;
+        return true;
     }
 
-    private void ProcessGridClick(int row, int col)
+    private void RemoveUnit(Vector2I coords)
     {
-        var coords = new Vector2I(col, row);
-        if (IsEnoughSpaceForUnit(coords, _selectedUnit))
-        {
-            PlaceUnit(coords, _selectedUnit);
-        }
+        int delId = _army[coords.Y][coords.X].Id;
+        if (delId == 0)
+            return;
+
+        foreach (var row in _army)
+            foreach (var placement in row)
+                if (placement.Id == delId)
+                {
+                    placement.Unit = UnitType.NONE;
+                    placement.Id = 0;
+                }
     }
 
     private void PlaceUnit(Vector2I coords, UnitType uType)
     {
-        if (uType == UnitType.TRASH)
-        {
-            int delId = _army[coords.Y][coords.X].Id;
-            if (delId == 0)
-                return;
-
-            for (int r = 0; r < ARMY_GRID_ROWS; r++)
-            {
-                for (int c = 0; c < ARMY_GRID_COLS; c++)
-                {
-                    if (_army[r][c].Id == delId)
-                    {
-                        _army[r][c].Unit = UnitType.NONE;
-                        _army[r][c].Id = 0;
-                    }
-                }
-            }
-
-            _forceRefresh = true;
-            return;
-        }
-
         _unitId++;
-        int tileSize = (int)uType & 0xFF;
-        switch (tileSize)
-        {
-            case 1:
-                _army[coords.Y][coords.X].Unit = uType;
-                _army[coords.Y][coords.X].Id = _unitId;
-                break;
-            case 2:
-                _army[coords.Y][coords.X].Unit = uType;
-                _army[coords.Y][coords.X].Id = _unitId;
-                _army[coords.Y][coords.X+1].Unit = uType;
-                _army[coords.Y][coords.X+1].Id = _unitId;
-                break;
-            case 4:
-                _army[coords.Y][coords.X].Unit = uType;
-                _army[coords.Y][coords.X].Id = _unitId;
-                _army[coords.Y][coords.X+1].Unit = uType;
-                _army[coords.Y][coords.X+1].Id = _unitId;
-                _army[coords.Y+1][coords.X+1].Unit = uType;
-                _army[coords.Y+1][coords.X+1].Id = _unitId;
-                _army[coords.Y+1][coords.X].Unit = uType;
-                _army[coords.Y+1][coords.X].Id = _unitId;
-                break;
-        }
-
-        _forceRefresh = true;
+        var (w, h) = Footprint(uType);
+        for (int r = coords.Y; r < coords.Y + h; r++)
+            for (int c = coords.X; c < coords.X + w; c++)
+            {
+                _army[r][c].Unit = uType;
+                _army[r][c].Id = _unitId;
+            }
     }
 
-    private UnitType ConvertToUnitType(string unitId)
+    private static StyleBoxFlat SlotStyle(Color background)
     {
-        if (Enum.TryParse<UnitType>(unitId, out var type))
-        {
-            return type;
-        }
-        GD.PrintErr($"Unknown unit type: {unitId}");
-        return UnitType.NONE;
+        var style = new StyleBoxFlat { BgColor = background };
+        style.SetCornerRadiusAll(3);
+        return style;
     }
 }

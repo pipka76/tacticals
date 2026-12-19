@@ -9,7 +9,6 @@ public partial class StartMenu : Control, IGameMenu
     HBoxContainer _popupMenu;
     Control _optionsMenu;
     Control _loginMenu;
-    ArmyGrid _armyGrid;
 
     private bool _isLoggedIn = false;
     private GameMode _gameModeSelected = GameMode.CLASSIC;
@@ -28,7 +27,6 @@ public partial class StartMenu : Control, IGameMenu
         _hamButton = GetNode<TextureButton>("StartMenuContents/VBoxContainer/TopMarginContainer/Hamburger");
         _optionsMenu = GetNode<Control>("OptionsMenu");
         _loginMenu = GetNode<Control>("LoginMenu");
-        _armyGrid = GetNode<ArmyGrid>("StartMenuContents/VBoxContainer/ArmyGrid");
 
         // "Remember me": BattleServer precedes CanvasLayer in Main3d, so it's ready by now.
         _ = ((LoginMenu)_loginMenu).TryAutoLogin();
@@ -69,7 +67,6 @@ public partial class StartMenu : Control, IGameMenu
             return;
         }
 
-        Main3d.Current.Session.ArmyLayout = _armyGrid.GetLayout();
         var c = new NavigateContext() { Command = (_gameModeSelected == GameMode.CLASSIC) ? "CLASSIC" : "TRAIN_DEFENSE" };
         Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.LOBBYMENU, c);
     }

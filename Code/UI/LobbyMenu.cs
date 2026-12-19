@@ -126,9 +126,9 @@ public partial class LobbyMenu : Control, IGameMenu
 
 	private void CreateNewDemoBattle()
 	{
-        this.Visible = false;
-        var map = Main3d.Current.StartGame("res://Scenes/Maps/Plains.tscn");
-        map.SpawnPlayer(new Vector2(0,0));
+		// PrepareForBattle generates the map locally, lets the player pick their army, and starts it.
+		var context = new NavigateContext { Command = PrepareForBattleMenu.DEMO_COMMAND };
+		Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.PREPAREMENU, context);
 	}
 
 	private void CreateNewCampainDemoBattle()

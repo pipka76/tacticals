@@ -2,9 +2,24 @@
 
 [ext_resource type="PackedScene" uid="uid://bdgl1agnjyf7o" path="res://Scenes/Structures/Crate-col.tscn" id="1_3em6i"]
 [ext_resource type="Script" uid="uid://d4i6rkeck86io" path="res://Code/Game/Crate.cs" id="2_qx35h"]
+[ext_resource type="PackedScene" uid="uid://cofnjkg4fy605" path="res://Assets/Game/Parashute.glb" id="3_chute"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_qx35h"]
 size = Vector3(1.5873413, 0.8465576, 0.86499023)
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_crate"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:rotation")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:visible")
+properties/2/spawn = true
+properties/2/replication_mode = 2
+properties/3/path = NodePath(".:NetFallingFor")
+properties/3/spawn = true
+properties/3/replication_mode = 2
 
 [node name="Crate" type="CharacterBody3D" unique_id=1714478700]
 script = ExtResource("2_qx35h")
@@ -17,3 +32,10 @@ shape = SubResource("BoxShape3D_qx35h")
 
 [node name="Sprite3D" type="Sprite3D" parent="." unique_id=1568287910]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4999807, 0)
+
+[node name="ServerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=482913376]
+replication_config = SubResource("SceneReplicationConfig_crate")
+
+[node name="Parachute" parent="." unique_id=651353581 instance=ExtResource("3_chute")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+visible = false

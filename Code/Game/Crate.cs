@@ -43,19 +43,143 @@ public partial class Crate : TeamEntity, IPassengers
     /// </summary>
     public BuildSite Site { get; set; }
 
+    /// <summary>How fast it comes down under its parachute, m/s - as a soldier does.</summary>
+    private const float FALL_SPEED = Soldier.PARACHUTE_FALL_SPEED;
+    /// <summary>How fast it drifts sideways onto its landing spot, m/s.</summary>
+    private const float DRIFT_SPEED = 2f;
+
+    private Node3D _parachute;
+    /// <summary>Team whose colour the parachute has now, so it is tinted once per drop.</summary>
+    private int _tintedFor = -1;
+    /// <summary>Landing spot while it comes down under its parachute (server / offline).</summary>
+    private Vector2? _landAt;
+    private int _fallingFor = -1;
+
+    /// <summary>
+    /// The team whose heli dropped it, while it comes down under the parachute; -1 otherwise.
+    /// Synced (ServerSynchronizer), so every peer shows the canopy and the dropping team's HUD its badge.
+    /// </summary>
+    [Export]
+    public int NetFallingFor
+    {
+        get => _fallingFor;
+        set => _fallingFor = value;
+    }
+
+    /// <summary>Whose heli dropped it, while it comes down under the parachute; null otherwise.</summary>
+    public TeamMembership? FallingFor => _fallingFor >= 0 ? (TeamMembership)_fallingFor : null;
+
+    /// <summary>In a heli's hold: hidden, no colliders, nobody pulling it.</summary>
+    public bool IsStowed { get; private set; }
+
     public override void _Ready()
     {
         _owner = null;
+        _parachute = GetNodeOrNull<Node3D>("Parachute");
         AddToGroup(EntityGroup.GROUND_UNIT);
     }
     
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
     {
+        // Before the client early-out: from synced state, so every peer shows it.
+        UpdateParachute();
+
+        // Players get where it is from the server (ServerSynchronizer).
+        if (!IsSimulated)
+            return;
+
+        if (_landAt.HasValue)
+        {
+            HandleFall(delta);
+            return;
+        }
+
         if (_owner == null)
             return;
 
         HandleMovement(delta);
+    }
+
+    /// <summary>
+    /// Into a heli's hold (Heli.LoadCrate): whoever pulled it lets go, and it is hidden with its
+    /// colliders off - they sit on the terrain layer, where the heli would take it for the ground.
+    /// </summary>
+    public void Stow()
+    {
+        ExitPassengers();
+        _landAt = null;
+        _fallingFor = -1;
+        IsStowed = true;
+        Visible = false;
+        SetColliders(false);
+    }
+
+    /// <summary>Out of the hold onto the ground at <paramref name="at"/> (a landed heli's Exit).</summary>
+    public void Unload(Vector2 at)
+    {
+        IsStowed = false;
+        var height = Main3d.Current?.Map?.GetTerrainHeight(at) ?? GlobalPosition.Y;
+        GlobalPosition = new Vector3(at.X, height, at.Y);
+        Visible = true;
+        SetColliders(true);
+    }
+
+    /// <summary>
+    /// Out of a flying heli (its Deploy): starts at <paramref name="from"/> and comes down under a
+    /// parachute in <paramref name="team"/>'s colour onto <paramref name="landAt"/>.
+    /// </summary>
+    public void Parachute(Vector3 from, Vector2 landAt, TeamMembership team)
+    {
+        IsStowed = false;
+        _fallingFor = (int)team;
+        _landAt = landAt;
+        GlobalPosition = from;
+        Rotation = Vector3.Zero;
+        Visible = true;
+        // Colliders stay off on the way down: its own would be the ground its fall looks for.
+    }
+
+    private void HandleFall(double delta)
+    {
+        var landAt = _landAt.Value;
+        var flat = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+        var toLand = landAt - flat;
+        float drift = DRIFT_SPEED * (float)delta;
+        flat = toLand.Length() > drift ? flat + toLand.Normalized() * drift : landAt;
+        float y = GlobalPosition.Y - FALL_SPEED * (float)delta;
+
+        if (RaycastToTerrain(out var gnd, out var n) && y <= gnd.Y)
+        {
+            _landAt = null;
+            _fallingFor = -1;
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(-GlobalBasis.Z, n.Normalized(), 1f)),
+                new Vector3(flat.X, gnd.Y, flat.Y));
+            SetColliders(true);
+            return;
+        }
+
+        GlobalPosition = new Vector3(flat.X, y, flat.Y);
+    }
+
+    /// <summary>Canopy shown, in the dropping team's colour, only while it comes down.</summary>
+    private void UpdateParachute()
+    {
+        if (_parachute == null)
+            return;
+        _parachute.Visible = _fallingFor >= 0;
+        if (_fallingFor >= 0 && _fallingFor != _tintedFor)
+        {
+            _tintedFor = _fallingFor;
+            Soldier.TintParachute(_parachute, Soldier.TeamColor((TeamMembership)_fallingFor));
+        }
+    }
+
+    private void SetColliders(bool on)
+    {
+        foreach (var node in FindChildren("*", nameof(CollisionShape3D), true, false))
+            if (node is CollisionShape3D shape)
+                shape.SetDeferred(CollisionShape3D.PropertyName.Disabled, !on);
     }
 
     /// <summary>
@@ -155,7 +279,8 @@ public partial class Crate : TeamEntity, IPassengers
 
     public bool BoardPassenger(TeamEntity entity)
     {
-        if (_owner != null)
+        // Nobody can hook up a crate in the hold or in the air.
+        if (_owner != null || IsStowed || _landAt.HasValue)
             return false;
 
         if (entity is not Soldier soldier)

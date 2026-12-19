@@ -29,12 +29,6 @@ public partial class BattleNetwork : Node
 {
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
 	private const int MAP_SIZE = 100;
-	/// <summary>Start corners sit this many blocks in from the map edges.</summary>
-	private const int SPAWN_INSET_BLOCKS = 10;
-	private const float SOLDIER_SPACING = 2f;
-	private const float VEHICLE_SPACING = 10f;
-	/// <summary>Vehicles park this far from the soldiers, towards the middle of the map.</summary>
-	private const float VEHICLE_OFFSET = 25f;
 	private const string SYNCHRONIZER = "ServerSynchronizer";
 	// Building the level blocks a client's main thread for ~10s, and ENet drops a peer that hasn't
 	// acknowledged for 5s by default - so until the level is up both sides wait longer for each
@@ -280,7 +274,7 @@ public partial class BattleNetwork : Node
 			Peer = peer,
 			Profile = profile,
 			Team = Teams[index % Teams.Length],
-			Spawn = SpawnPoint(index),
+			Spawn = ((Plains)Main3d.Current.Map).SpawnPoint(index),
 		};
 		if (profile.HasValue)
 			_slotsByProfile[profile.Value] = slot;
@@ -289,81 +283,9 @@ public partial class BattleNetwork : Node
 		return slot;
 	}
 
-	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
-	private Vector2 SpawnPoint(int index)
-	{
-		float width = _hostMap.Length * MapConstants.BLOCK_SIZE;
-		float height = _hostMap[0].Length * MapConstants.BLOCK_SIZE;
-		float inset = SPAWN_INSET_BLOCKS * MapConstants.BLOCK_SIZE;
-		var corners = new[]
-		{
-			new Vector2(inset, inset),
-			new Vector2(width - inset, height - inset),
-			new Vector2(width - inset, inset),
-			new Vector2(inset, height - inset),
-		};
-		return NearestPassable(corners[index % corners.Length]);
-	}
-
-	/// <summary>Nearest cell ground units can stand on, not counting rivers (passable, but down in the riverbed).</summary>
-	private Vector2 NearestPassable(Vector2 point)
-	{
-		var field = Main3d.Current.Map?.PathField;
-		if (field == null)
-			return point;
-
-		var start = field.WorldToCell(point);
-		const int MAX_RADIUS = 20;
-		for (int r = 0; r <= MAX_RADIUS; r++)
-		{
-			for (int dx = -r; dx <= r; dx++)
-			{
-				for (int dy = -r; dy <= r; dy++)
-				{
-					// Only the ring at distance r; the inside was searched already.
-					if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
-						continue;
-
-					var cell = new Vector2I(start.X + dx, start.Y + dy);
-					if (!field.IsPassable(cell, MovementDomain.Ground))
-						continue;
-
-					var world = field.CellToWorldCenter(cell);
-					int bx = (int)(world.X / MapConstants.BLOCK_SIZE), by = (int)(world.Y / MapConstants.BLOCK_SIZE);
-					if (bx < 0 || by < 0 || bx >= _hostMap.Length || by >= _hostMap[0].Length || _hostMap[bx][by].BlockType == MapBlockType.RIVER)
-						continue;
-
-					return world;
-				}
-			}
-		}
-
-		return point;
-	}
-
 	private void SpawnArmy(PlayerSlot slot, ArmySetup army)
 	{
-		var level = (Plains)Main3d.Current.Map;
-
-		foreach (var pos in GameUtils.BuildRingScatterSlots(slot.Spawn, army.SoldierCount, SOLDIER_SPACING))
-			level.SpawnNetworkUnit(Plains.UNIT_SOLDIER, slot.Team, pos, NextUnitName());
-
-		// Vehicles come empty, as offline: neutral until the player's soldiers get in, but owned by
-		// the player's team (parked on its map, hostile to the others).
-		var vehicles = Enumerable.Repeat(Plains.UNIT_TANK, army.TankCount)
-			.Concat(Enumerable.Repeat(Plains.UNIT_HELI, army.HeliCount))
-			.Concat(Enumerable.Repeat(Plains.UNIT_ARTILLERY, army.ArtiCount))
-			.ToList();
-		var middle = new Vector2(_hostMap.Length, _hostMap[0].Length) * MapConstants.BLOCK_SIZE / 2f;
-		var park = NearestPassable(slot.Spawn + (middle - slot.Spawn).Normalized() * VEHICLE_OFFSET);
-		var spots = GameUtils.BuildRingScatterSlots(park, vehicles.Count, VEHICLE_SPACING);
-		for (int i = 0; i < vehicles.Count; i++)
-			level.SpawnNetworkUnit(vehicles[i], TeamMembership.NEUTRAL, spots[i], NextUnitName(), slot.Team);
-
-		if (army.MotoBikeCount > 0 || army.TruckCount > 0)
-			GD.Print($"BattleNetwork: {army.MotoBikeCount} motorbikes and {army.TruckCount} trucks skipped - no such units yet");
-
-		GD.Print($"BattleNetwork: spawned {army.SoldierCount} soldiers and {vehicles.Count} vehicles for {slot.Team}");
+		((Plains)Main3d.Current.Map).SpawnArmy(slot.Team, slot.Spawn, army, NextUnitName);
 	}
 
 	private string NextUnitName() => $"Unit{_unitCounter++}";

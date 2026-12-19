@@ -57,7 +57,10 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(BeginPatrolRpc), paths);
 	}
 
-	/// <summary>Those of <paramref name="units"/> within reach get into <paramref name="target"/>.</summary>
+	/// <summary>
+	/// <paramref name="units"/> get into <paramref name="target"/>: soldiers walk up to it first if
+	/// it is out of reach, anything else only from within reach.
+	/// </summary>
 	public void Board(TeamMembership team, IReadOnlyList<TeamEntity> units, TeamEntity target)
 	{
 		var paths = PathsOf(units);
@@ -105,6 +108,16 @@ public partial class BattleCommands : Node
 			DoDeploy(team, paths, point);
 		else
 			RpcId(1, nameof(DeployRpc), paths, point);
+	}
+
+	/// <summary>The aircraft of <paramref name="units"/> fly to <paramref name="point"/> and land there, everyone staying in.</summary>
+	public void Land(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector2 point)
+	{
+		var paths = PathsOf(units);
+		if (IsLocal)
+			DoLand(team, paths, point);
+		else
+			RpcId(1, nameof(LandRpc), paths, point);
 	}
 
 	#endregion
@@ -167,6 +180,13 @@ public partial class BattleCommands : Node
 			DoDeploy(team, paths, point);
 	}
 
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void LandRpc(string[] paths, Vector2 point)
+	{
+		if (TryGetSenderTeam(out var team))
+			DoLand(team, paths, point);
+	}
+
 	private bool TryGetSenderTeam(out TeamMembership team)
 	{
 		team = TeamMembership.NEUTRAL;
@@ -216,7 +236,7 @@ public partial class BattleCommands : Node
 	{
 		// Any team's: an empty vehicle takes anyone, BoardPassenger turns away the rest.
 		var target = Find(targetPath);
-		if (target is not IPassengers carrier)
+		if (target is not IPassengers)
 			return;
 
 		foreach (var path in paths)
@@ -224,14 +244,11 @@ public partial class BattleCommands : Node
 			var unit = FindOwned(team, path);
 			if (unit == null || unit == target)
 				continue;
-			// Still under his parachute (and right after the jump still next to the heli).
-			if (unit is Soldier { IsAirborne: true })
-				continue;
-			if ((unit.GlobalPosition - target.GlobalPosition).Length() > carrier.BoardReach)
-				continue;
 
-			if (carrier.BoardPassenger(unit) && carrier.HidesPassengers)
-				unit.SetVisible(false);
+			if (unit is Soldier soldier)
+				soldier.GetInto(target);
+			else
+				unit.TryBoard(target);
 		}
 	}
 
@@ -268,6 +285,12 @@ public partial class BattleCommands : Node
 	{
 		foreach (var path in paths)
 			FindOwned(team, path)?.OrderDeploy(point);
+	}
+
+	private void DoLand(TeamMembership team, string[] paths, Vector2 point)
+	{
+		foreach (var path in paths)
+			FindOwned(team, path)?.OrderLand(point);
 	}
 
 	#endregion

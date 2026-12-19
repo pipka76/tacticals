@@ -149,7 +149,9 @@ public partial class Player : Node3D
 			
 			var army = new List<TeamEntity>();
 			var soldier = GD.Load<PackedScene>("res://Scenes/Game/Soldier.tscn");
-			for (int i = 0; i < 3; i++)
+			// The Demo spawns the army picked in PrepareForBattle instead (Plains.SpawnArmy).
+			int ownSoldiers = Main3d.Current.Session.DemoArmyPicked ? 0 : 3;
+			for (int i = 0; i < ownSoldiers; i++)
 			{
 				var s = (TeamEntity)soldier.Instantiate();
 				s.SetMembership(_myTeam);
@@ -456,6 +458,7 @@ public partial class Player : Node3D
 				case CommandMode.Fire: issued = HandleFireCommand(); break;
 				case CommandMode.Spot: issued = HandleSpotCommand(); break;
 				case CommandMode.Deploy: issued = HandleDeployCommand(); break;
+				case CommandMode.Land: issued = HandleLandCommand(); break;
 			}
 
 			// A one-click command from the palette is done once its click gave the order: the button
@@ -1040,6 +1043,23 @@ public partial class Player : Node3D
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
 		BattleCommands.Current.Deploy(_myTeam, carriers, new Vector2(_hoverPos.X, _hoverPos.Z));
+		return true;
+	}
+
+	/// <summary>Land mode click: the selected helis fly there and set down, nobody getting out.</summary>
+	private bool HandleLandCommand()
+	{
+		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
+			return false;
+		if (GetParent()?.GetParent() is not IGameMap map)
+			return false;
+
+		var aircraft = map.GetEntities(_myTeam).Where(p => p.IsSelected && p is Heli).ToList();
+		if (aircraft.Count == 0)
+			return false;
+
+		_moveToCooldown = Time.GetTicksMsec() / 1000f;
+		BattleCommands.Current.Land(_myTeam, aircraft, new Vector2(_hoverPos.X, _hoverPos.Z));
 		return true;
 	}
 

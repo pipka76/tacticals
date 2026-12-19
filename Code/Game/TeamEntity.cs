@@ -132,9 +132,12 @@ public partial class TeamEntity : CharacterBody3D
         }
     }
 
+    /// <summary>Seats taken: the passengers, and in a heli the crates it carries too.</summary>
+    protected virtual int OccupiedSeats => _passengers.Count;
+
     public bool BoardPassenger(TeamEntity entity)
     {
-        if (_maxPassengersCapacity <= _passengers.Count)
+        if (_maxPassengersCapacity <= OccupiedSeats)
             return false;
 
         if (_teamMembership != TeamMembership.NEUTRAL && !entity.IsMemberOf(_teamMembership))
@@ -187,8 +190,47 @@ public partial class TeamEntity : CharacterBody3D
         return result;
     }
 
+    /// <summary>
+    /// Gets into <paramref name="target"/> if it is within its reach and takes him. Hidden inside,
+    /// he brings the crate he was dragging into a heli's hold, if a seat is left; anything else he
+    /// gets into, he lets go of it at the door.
+    /// </summary>
+    public bool TryBoard(TeamEntity target)
+    {
+        if (target == null || target == this || target is not IPassengers carrier)
+            return false;
+        if ((GlobalPosition - target.GlobalPosition).Length() > carrier.BoardReach)
+            return false;
+        if (!carrier.BoardPassenger(this))
+            return false;
+
+        if (carrier.HidesPassengers)
+        {
+            SetVisible(false);
+
+            var dragged = CrateDraggedBy(this);
+            if (dragged != null && !(target is Heli heli && heli.LoadCrate(dragged)))
+                dragged.ExitPassengers();
+        }
+
+        return true;
+    }
+
+    private Crate CrateDraggedBy(TeamEntity unit)
+    {
+        foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
+            if (node is Crate crate && crate.Dragger == unit)
+                return crate;
+        return null;
+    }
+
     /// <summary>Deploy order: go to <paramref name="at"/> and let out everyone not needed to run the vehicle there.</summary>
     public virtual void OrderDeploy(Vector2 at)
+    {
+    }
+
+    /// <summary>Land order: an aircraft flies to <paramref name="at"/> and sets down there, everyone staying in.</summary>
+    public virtual void OrderLand(Vector2 at)
     {
     }
 

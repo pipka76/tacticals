@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://75rdtea5cnb5"]
 
 [ext_resource type="Script" uid="uid://cjsi6t5r73d6g" path="res://Code/UI/PrepareForBattleMenu.cs" id="1_prep"]
-[ext_resource type="PackedScene" uid="uid://b7armygrid0001" path="res://Scenes/Menus/ArmyGrid.tscn" id="2_grid"]
+[ext_resource type="PackedScene" uid="uid://kttxh47rk441" path="res://Scenes/Menus/ArmyGrid.tscn" id="2_grid"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
 bg_color = Color(0.1, 0.1, 0.1, 1)
@@ -32,7 +32,7 @@ theme_override_constants/separation = 12
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.498039, 0, 1)
 theme_override_constants/outline_size = 24
-theme_override_font_sizes/font_size = 80
+theme_override_font_sizes/font_size = 64
 text = "Prepare for battle"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -43,7 +43,8 @@ theme_override_constants/separation = 40
 alignment = 1
 
 [node name="MinimapFrame" type="PanelContainer" parent="MarginContainer/Prepare/Top"]
-custom_minimum_size = Vector2(360, 360)
+custom_minimum_size = Vector2(500, 500)
+size_flags_vertical = 4
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
 
@@ -82,6 +83,7 @@ theme_override_font_sizes/font_size = 32
 text = "Leave battle"
 
 [node name="ArmyGrid" parent="MarginContainer/Prepare" instance=ExtResource("2_grid")]
+visible = false
 layout_mode = 2
 size_flags_vertical = 3
 

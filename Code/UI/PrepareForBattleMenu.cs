@@ -1,14 +1,23 @@
 using Godot;
 using System;
 using tacticals_api_server.Domain;
+using tacticals.Code.Game;
+using tacticals.Code.Maps;
 
 /// <summary>
 /// Step 4 of the battle flow. Waits for the battle's game server (the owner starts it), connects
-/// with a join ticket, shows the minimap of the map the server sends, and lets the player adjust
-/// their army before Deploy. The battle begins (BattleNetwork.BeginBattle) once everyone deployed.
+/// with a join ticket, shows the minimap of the map the server sends, and once it is in lets the
+/// player pick their army (ArmyGrid, remembered in ClientSession.ArmyLayout) before Deploy.
+/// Opened with <see cref="DEMO_COMMAND"/> it is the offline Demo instead: no server, the map is
+/// generated here, and Deploy builds the level and spawns the army right away. The battle begins (BattleNetwork.BeginBattle) once everyone deployed.
 /// </summary>
 public partial class PrepareForBattleMenu : Control, IGameMenu
 {
+	/// <summary>NavigateContext.Command that opens the offline Demo (LobbyMenu).</summary>
+	public const string DEMO_COMMAND = "DEMO";
+	private const string DEMO_MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
+	private const int DEMO_MAP_SIZE = 100;
+
 	private Label _status;
 	private Label _progress;
 	private Button _deployButton;
@@ -17,6 +26,10 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 
 	// One retry with a fresh ticket if the first connection attempt fails.
 	private bool _retried;
+	/// <summary>The offline Demo: no game server, the level is built from <see cref="_demoMap"/>.</summary>
+	private bool _demo;
+	private MapBlock[][] _demoMap;
+	private int _demoUnitCounter;
 
 	public override void _Ready()
 	{
@@ -25,6 +38,8 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		_deployButton = GetNode<Button>("MarginContainer/Prepare/Top/Info/btnDeploy");
 		_minimap = GetNode<TextureRect>("MarginContainer/Prepare/Top/MinimapFrame/Minimap");
 		_armyGrid = GetNode<ArmyGrid>("MarginContainer/Prepare/ArmyGrid");
+		// Remembered for the next battle.
+		_armyGrid.LayoutChanged += () => Main3d.Current.Session.ArmyLayout = _armyGrid.GetLayout();
 
 		Multiplayer.ConnectedToServer += OnConnectedToServer;
 		Multiplayer.ConnectionFailed += OnConnectionFailed;
@@ -39,8 +54,42 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		_minimap.Texture = null;
 		_deployButton.Disabled = true;
 		_progress.Text = string.Empty;
+		// Picked once the map is here (OnMapReceived).
 		_armyGrid.SetLayout(Main3d.Current.Session.ArmyLayout);
-		Connect();
+		_armyGrid.Editable = true;
+		_armyGrid.Visible = false;
+		_demo = context?.Command == DEMO_COMMAND;
+		_demoMap = null;
+		if (_demo)
+			GenerateDemoMap();
+		else
+			Connect();
+	}
+
+	private async void GenerateDemoMap()
+	{
+		_status.Text = "Generating the map...";
+		// Let the status show before generating blocks the main thread.
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		if (!this.Visible || !_demo)
+			return;
+
+		_demoMap = new MapGenerator(DEMO_MAP_SIZE, DEMO_MAP_SIZE).GenerateMap(new FlowFieldManager());
+		OnMapReceived(_demoMap);
+	}
+
+	/// <summary>Offline: builds the Demo level from the map shown here and spawns the picked army.</summary>
+	private void StartDemo(ArmySetup army)
+	{
+		Main3d.Current.HideMenus();
+		var level = (Plains)Main3d.Current.StartGame(DEMO_MAP_SCENE, _demoMap);
+		var spawn = level.SpawnPoint(0);
+		var session = Main3d.Current.Session;
+		session.DemoArmyPicked = true;
+		level.SpawnPlayer(spawn);
+		session.DemoArmyPicked = false;
+		level.SpawnArmy(TeamMembership.BLUE, spawn, army, () => $"DemoUnit{_demoUnitCounter++}");
 	}
 
 	private async void Connect()
@@ -110,6 +159,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 
 		_minimap.Texture = ImageTexture.CreateFromImage(Minimap.CreateImage(map));
 		_deployButton.Disabled = false;
+		_armyGrid.Visible = true;
 		_status.Text = "Choose your army for this map, then Deploy.";
 	}
 
@@ -121,7 +171,13 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 	private void OnDeployPressed()
 	{
 		_deployButton.Disabled = true;
+		_armyGrid.Editable = false;
 		Main3d.Current.Session.ArmyLayout = _armyGrid.GetLayout();
+		if (_demo)
+		{
+			StartDemo(_armyGrid.ToArmySetup());
+			return;
+		}
 		BattleNetwork.Current.Deploy(_armyGrid.ToArmySetup());
 		_status.Text = "Waiting for the other players...";
 	}

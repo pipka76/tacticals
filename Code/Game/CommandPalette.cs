@@ -26,10 +26,13 @@ public static class CommandPalette
     /// <summary>The number keys command_1..command_N; one per entry of ORDER.</summary>
     public static int SlotCount => ORDER.Length;
 
-    /// <summary>Shown greyed out and can't be armed until it has behaviour.</summary>
+    /// <summary>
+    /// Shown greyed out and can't be armed until it has behaviour. Every command has some now;
+    /// a new palette-only command goes here until it does.
+    /// </summary>
     public static bool IsImplemented(CommandMode mode)
     {
-        return mode is not CommandMode.Land;
+        return true;
     }
 
     /// <summary>The key that gives the command while held, for the tooltip.</summary>

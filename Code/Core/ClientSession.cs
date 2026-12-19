@@ -12,8 +12,14 @@ public class ClientSession
 	/// <summary>We registered the battle, so we're the one who starts it.</summary>
 	public bool IsOwner { get; set; }
 
-	/// <summary>Army grid placements chosen on StartMenu, pre-filled in PrepareForBattle (ArmyGrid.GetLayout).</summary>
+	/// <summary>The last army picked in PrepareForBattle, pre-filled there next time (ArmyGrid.GetLayout).</summary>
 	public string ArmyLayout { get; set; }
+
+	/// <summary>
+	/// The offline Demo is being started with an army picked in PrepareForBattle: Player skips its
+	/// test soldiers (the enemies still come). Set only while the Demo's player is spawned.
+	/// </summary>
+	public bool DemoArmyPicked { get; set; }
 
 	public void LeaveBattle()
 	{

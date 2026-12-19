@@ -17,6 +17,5 @@ public enum CommandMode
     Fire,
     Spot,
     Deploy,
-    // Palette only for now: shown (greyed) where the units could take them, no behaviour yet.
     Land
 }
