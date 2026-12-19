@@ -24,6 +24,7 @@ public struct Projectile
 
     public Node3D? Visual;          // optional: something to see while it flies, moved with it and freed when it ends
     public ProjectileModel Model;   // the model an explosive (BlastRadius > 0) flies as
+    public string? ImpactSound;     // optional: sound id (SoundLibrary) played where an explosive goes off
 
     // Network: the game server numbers each shot and sends it to the players, who fly a cosmetic
     // copy (no hits, no damage) until the server tells them where it ended.
@@ -536,6 +537,10 @@ public partial class ProjectileManager : Node3D
                     target.TakeHit(dmg, p.Shooter, center, blast: true);
             }
         }
+
+        // On the network server Play3D sends the one-shot on to the players.
+        if (!string.IsNullOrEmpty(p.ImpactSound))
+            Main3d.Current?.Audio?.Play3D(p.ImpactSound, center);
 
         if (IsNetworkServer)
         {

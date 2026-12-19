@@ -15,6 +15,8 @@
 [ext_resource type="AudioStream" uid="uid://l884a30m0ms5" path="res://Assets/Sounds/metal_ricochet2.mp3" id="12_m0x4b"]
 [ext_resource type="AudioStream" uid="uid://dpb8ubedcfiib" path="res://Assets/Sounds/metal_ricochet3.mp3" id="13_dcwsl"]
 [ext_resource type="AudioStream" uid="uid://fw1qvp2ssxac" path="res://Assets/Sounds/metal_ricochet_heavy1.mp3" id="14_m0x4b"]
+[ext_resource type="AudioStream" uid="uid://buhgdm8k0ewr2" path="res://Assets/Sounds/Artillery_Fire_02.mp3" id="15_artfire"]
+[ext_resource type="AudioStream" uid="uid://bxupaknp7fno5" path="res://Assets/Sounds/Artillery_Shell_Impact.mp3" id="16_artimpact"]
 
 [sub_resource type="Resource" id="Resource_f6aq7"]
 script = ExtResource("3_jljoi")
@@ -141,7 +143,29 @@ Id = &"mg_shot"
 Event = SubResource("Resource_mgshot_event")
 metadata/_custom_type_script = "uid://c1jqklaqamamg"
 
+[sub_resource type="Resource" id="Resource_artfire_event"]
+script = ExtResource("3_jljoi")
+Variations = Array[AudioStream]([ExtResource("15_artfire")])
+metadata/_custom_type_script = "uid://db1acjl4ofgp1"
+
+[sub_resource type="Resource" id="Resource_artfire"]
+script = ExtResource("1_1gbm7")
+Id = &"artillery_fire"
+Event = SubResource("Resource_artfire_event")
+metadata/_custom_type_script = "uid://c1jqklaqamamg"
+
+[sub_resource type="Resource" id="Resource_artimpact_event"]
+script = ExtResource("3_jljoi")
+Variations = Array[AudioStream]([ExtResource("16_artimpact")])
+metadata/_custom_type_script = "uid://db1acjl4ofgp1"
+
+[sub_resource type="Resource" id="Resource_artimpact"]
+script = ExtResource("1_1gbm7")
+Id = &"artillery_shell_impact"
+Event = SubResource("Resource_artimpact_event")
+metadata/_custom_type_script = "uid://c1jqklaqamamg"
+
 [resource]
 script = ExtResource("2_kovan")
-Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot")])
+Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot"), SubResource("Resource_artfire"), SubResource("Resource_artimpact")])
 metadata/_custom_type_script = "uid://doimqsddt711p"
