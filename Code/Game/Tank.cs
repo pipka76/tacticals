@@ -16,8 +16,14 @@ public partial class Tank : MovableTeamEntity, IPassengers
         into.Add(CommandMode.Deploy);
     }
 
-    /// <summary>It takes all three to run it: with a full tank Deploy lets nobody out.</summary>
+    /// <summary>
+    /// The crew: the first three aboard (with all three the commander looks about, HasLookout).
+    /// A fourth seat carries an extra man, whom Deploy lets out.
+    /// </summary>
     public override int CrewSize => 3;
+
+    /// <summary>Crew plus one extra man.</summary>
+    private const int CAPACITY = 4;
 
     /// <summary>Drives to <paramref name="at"/> and lets out everyone beyond the crew there. A direct order: the queue is dropped.</summary>
     public override void OrderDeploy(Vector2 at)
@@ -58,28 +64,163 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float MUZZLE_HEIGHT = 2f;
 
     // What the crew sees (Spotting): a narrow cone always off the nose (the driver/gunner), and a
-    // wider, longer one that keeps turning all the way round the hull - the commander looking
-    // about, so only with the full crew of CrewSize aboard.
+    // wider, longer one where the commander is looking - only with the full crew of CrewSize aboard.
     private const float FORWARD_RANGE = 70f;
     private const float FORWARD_FOV = 30f;
     private const float SCAN_RANGE = 100f;
     private const float SCAN_FOV = 60f;
-    private const float SCAN_PERIOD = 4f; // seconds for one full turn
+
+    // The commander looks about like a person: a while looking ahead, then a round of the hull in
+    // head turns of SCAN_STEP, holding each look a moment, then ahead again.
+    private const float SCAN_STEP = 60f;          // deg per head turn (one cone width: no gaps)
+    private const float SCAN_TURN_SPEED = 45f;    // deg per second while turning his head
+    private const float SCAN_HOLD_MIN = 1.5f, SCAN_HOLD_MAX = 3f;   // seconds per look
+    private const float SCAN_REST_MIN = 10f, SCAN_REST_MAX = 20f;   // seconds looking ahead between rounds
 
     /// <summary>Where the looking-around cone points now, off the hull's nose (radians).</summary>
-    private float ScanAngle
+    private float ScanAngle => _scanAngle;
+    private float _scanAngle;
+    private float _scanTarget;
+    private int _scanDir = 1;
+    private int _scanStepsLeft;
+    private double _scanWait = SCAN_REST_MIN * Random.Shared.NextDouble(); // out of step with other tanks
+
+    private static double RandomBetween(double a, double b) => a + (b - a) * Random.Shared.NextDouble();
+
+    /// <summary>Moves the commander's look on (simulating peer only; Spotting reads ScanAngle there).</summary>
+    private void UpdateScan(double delta)
     {
-        get
+        if (!HasLookout)
         {
-            // Each tank sweeps out of step with the others.
-            double phase = (GetInstanceId() % 1000) / 1000.0;
-            double t = Time.GetTicksMsec() / 1000.0 / SCAN_PERIOD + phase;
-            return (float)((t - Math.Floor(t)) * Math.Tau);
+            // Nobody to look about: when the crew is full again, he starts with a rest.
+            _scanAngle = _scanTarget = 0f;
+            _scanStepsLeft = 0;
+            _scanWait = RandomBetween(SCAN_HOLD_MIN, SCAN_REST_MIN);
+            return;
         }
+
+        float turn = Mathf.DegToRad(SCAN_TURN_SPEED) * (float)delta;
+        float off = _scanTarget - _scanAngle;
+        if (Mathf.Abs(off) > 0.0001f)
+        {
+            _scanAngle += Mathf.Clamp(off, -turn, turn);
+            return;
+        }
+
+        _scanWait -= delta;
+        if (_scanWait > 0.0)
+            return;
+
+        if (_scanStepsLeft > 0)
+        {
+            _scanStepsLeft--;
+            _scanTarget += _scanDir * Mathf.DegToRad(SCAN_STEP);
+            _scanWait = _scanStepsLeft > 0 ? RandomBetween(SCAN_HOLD_MIN, SCAN_HOLD_MAX) : 0.0;
+            return;
+        }
+
+        if (Mathf.Abs(Mathf.Wrap(_scanAngle, -Mathf.Pi, Mathf.Pi)) > 0.01f)
+        {
+            // Round done: back to looking ahead the short way, and rest.
+            _scanAngle = Mathf.Wrap(_scanAngle, -Mathf.Pi, Mathf.Pi);
+            _scanTarget = 0f;
+            _scanWait = RandomBetween(SCAN_REST_MIN, SCAN_REST_MAX);
+            return;
+        }
+
+        // Rested: another round, this way or that.
+        _scanAngle = _scanTarget = 0f;
+        _scanDir = Random.Shared.Next(2) == 0 ? -1 : 1;
+        _scanStepsLeft = (int)Mathf.Round(360f / SCAN_STEP) - 1; // the last look before ahead again
+        _scanWait = 0.0;
     }
 
     /// <summary>The whole crew is aboard, so the commander has his hands free to look about.</summary>
     private bool HasLookout => _passengers.Count >= CrewSize;
+
+    // The commander (the CrewSize-th man aboard) stands up in the hatch on top of the turret while
+    // he looks about: chest and helmet out, in the open - bullets and blasts reach him like anyone
+    // standing there. The others (and the extra man) stay hidden inside.
+    private const float HATCH_DEPTH = 1.0f;     // feet this far below the turret top (like a trench's men)
+    private static readonly Vector3 HATCH_FALLBACK = new(0f, 2.84f, -0.14f); // top of the hull box
+    /// <summary>The top of the turret, in the tank's frame - found from its mesh in _Ready.</summary>
+    private Vector3 _hatch = HATCH_FALLBACK;
+
+    /// <summary>Who stands in the hatch: the commander, with the full crew aboard; else nobody.</summary>
+    private TeamEntity Commander => HasLookout ? _passengers[CrewSize - 1] : null;
+
+    /// <summary>Finds the turret top on the model (a node named like "turret"); keeps the fallback without one.</summary>
+    private void FindHatch()
+    {
+        var mesh = GetNodeOrNull<Node3D>("TankMesh");
+        if (mesh == null)
+            return;
+
+        bool found = false;
+        Aabb box = default;
+        foreach (var node in FindTurretMeshes(mesh))
+        {
+            // The mesh's box, corners taken into the tank's frame.
+            var local = GlobalTransform.AffineInverse() * node.GlobalTransform;
+            var aabb = node.GetAabb();
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = local * aabb.GetEndpoint(i);
+                if (!found) { box = new Aabb(corner, Vector3.Zero); found = true; }
+                else box = box.Expand(corner);
+            }
+        }
+        if (found)
+            _hatch = new Vector3(box.GetCenter().X, box.End.Y, box.GetCenter().Z);
+    }
+
+    private static IEnumerable<MeshInstance3D> FindTurretMeshes(Node root, bool inTurret = false)
+    {
+        foreach (Node child in root.GetChildren())
+        {
+            bool turret = inTurret || child.Name.ToString().Contains("turret", StringComparison.OrdinalIgnoreCase);
+            if (turret && child is MeshInstance3D mesh)
+                yield return mesh;
+            foreach (var found in FindTurretMeshes(child, turret))
+                yield return found;
+        }
+    }
+
+    /// <summary>
+    /// Every frame: drops the fallen, stands the commander in the hatch facing where he looks
+    /// (ScanAngle) and keeps everyone else hidden inside, at the tank. If the commander is killed
+    /// the extra man, if there is one, takes his place; otherwise the tank sees only ahead.
+    /// </summary>
+    private void PlaceCrew()
+    {
+        _passengers.RemoveAll(p => !GodotObject.IsInstanceValid(p) || p.IsInState(TeamEntityStates.TERMINATED));
+        if (_passengers.Count == 0)
+        {
+            if (!IsMemberOf(TeamMembership.NEUTRAL))
+                _teamMembership = TeamMembership.NEUTRAL;
+            return;
+        }
+
+        var commander = Commander;
+        foreach (var p in _passengers)
+        {
+            if (p == commander)
+            {
+                p.GlobalPosition = GlobalTransform * (_hatch + Vector3.Down * HATCH_DEPTH);
+                var nose = -GlobalBasis.Z;
+                float yaw = Mathf.Atan2(-nose.X, -nose.Z) + ScanAngle;
+                p.GlobalRotation = new Vector3(0f, yaw, 0f);
+                if (!p.Visible)
+                    p.SetVisible(true);
+            }
+            else
+            {
+                p.GlobalPosition = GlobalPosition;
+                if (p.Visible)
+                    p.SetVisible(false);
+            }
+        }
+    }
 
     /// <summary>
     /// Whether <paramref name="point"/> lies in one of the crew's view cones: FORWARD_FOV ahead
@@ -139,7 +280,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     public Tank()
     {
         _sfxSound = null;
-        _maxPassengersCapacity = 3;
+        _maxPassengersCapacity = CAPACITY;
     }
 
     public override void _Ready()
@@ -147,6 +288,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
         _selectorObject = GetNode<Node3D>("SelectionRing");
         _synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
         _animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
+        FindHatch();
         AddToGroup(EntityGroup.MACHINERY);
         AddToGroup(EntityGroup.GROUND_UNIT);
     }
@@ -167,15 +309,22 @@ public partial class Tank : MovableTeamEntity, IPassengers
         if (IsInState(TeamEntityStates.TERMINATED))
             return;
 
+        UpdateScan(delta);
         RegisterSight();
         HandleAnimation();
 
         if (_attackT > 0.0)
             _attackT -= delta;
 
+        HandleState(delta);
+        // After the move, so the man in the hatch rides with the tank this very frame.
+        PlaceCrew();
+    }
+
+    private void HandleState(double delta)
+    {
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleOnTheWay(delta);
             return;
         }
@@ -188,14 +337,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
         if (IsInState(TeamEntityStates.EXITING))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleExiting(delta);
             return;
         }
 
         if (IsInState(TeamEntityStates.DEPLOYING))
         {
-            UpdatePassengersPosition(GlobalPosition);
             HandleDeploying();
             return;
         }
@@ -420,7 +567,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
         var exitDir = (new Vector3(_moveToCoords.X, GlobalPosition.Y, _moveToCoords.Y) - GlobalPosition).Normalized();
         foreach (var p in passengers)
         {
-            p.GlobalPosition = p.GlobalPosition + exitDir * 5f;
+            p.GlobalPosition = GlobalPosition + exitDir * 5f;
             p.SetVisible(true);
         }
 
