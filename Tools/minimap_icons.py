@@ -2,7 +2,7 @@
 """
 Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Parachute, Skull, Flag) and the
 command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire, Build) and the
-crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades), all in the same style.
+crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades, Sandbags, Trench), all in the same style.
 
 Style: side view (after the old Assets/UI/*Icon.drawio.svg), flat low-poly shapes - rounded parts
 are polygons with a few segments - in plain white with one soft drop shadow. White, so Godot tints
@@ -70,6 +70,17 @@ def band_head(cx, cy, r_out, r_in, a, length, spread=5):
     return [(cx + ux * (r_out + spread), cy + uy * (r_out + spread)),
             (cx + ux * r_mid + tx * length, cy + uy * r_mid + ty * length),
             (cx + ux * (r_in - spread), cy + uy * (r_in - spread))]
+
+
+def tilt(shape, degrees=30, cx=32, cy=32):
+    """A shape turned clockwise by degrees about (cx, cy)."""
+    a = math.radians(degrees)
+    def turn(p):
+        x, y = p[0] - cx, p[1] - cy
+        return (cx + x * math.cos(a) - y * math.sin(a), cy + x * math.sin(a) + y * math.cos(a))
+    if isinstance(shape, dict):
+        return {"outline": [turn(p) for p in shape["outline"]], "holes": [[turn(p) for p in h] for h in shape["holes"]]}
+    return [turn(p) for p in shape]
 
 
 def with_holes(outline, *holes):
@@ -245,6 +256,19 @@ CRATE_ICONS = {
         box(24, 16, 36, 24),
         [(36, 16), (44, 18), (51, 31), (48, 33), (41, 22), (36, 21)],
         with_holes(ring(17, 15, 7, 8), ring(17, 15, 4, 8)),
+    ],
+    # Sandbag wall: three courses of bags, laid half a bag over each other, a gap between each.
+    "Sandbags": [
+        box(4, 48, 21, 60), box(23, 48, 41, 60), box(43, 48, 60, 60),
+        box(12, 34, 31, 46), box(33, 34, 52, 46),
+        box(21, 20, 43, 32),
+    ],
+    # Shovel, leaning to the right: D-grip at the top, shaft, collar, pointed blade at the bottom.
+    "Trench": [
+        tilt(with_holes(box(24, 2, 40, 13), box(28, 5, 36, 10))),
+        tilt(box(29.5, 13, 34.5, 40)),
+        tilt(box(27, 38, 37, 44)),
+        tilt([(19, 43), (45, 43), (45, 54), (32, 62), (19, 54)]),
     ],
 }
 

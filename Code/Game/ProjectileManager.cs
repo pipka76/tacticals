@@ -493,8 +493,18 @@ public partial class ProjectileManager : Node3D
             for (Node t = n; t != null; t = t.GetParent())
                 if (t is TeamEntity te) { target = te; break; }
 
+            // The part is the very collision shape the ray met, when it knows one (a soldier's
+            // helmet is a shape of his body); what has no meaning of its own walks up to its owner.
+            Node part = n;
+            if (n is CollisionObject3D co && hit.TryGetValue("shape", out var sv))
+            {
+                var owner = co.ShapeFindOwner((int)sv);
+                if (owner >= 0 && co.ShapeOwnerGetOwner(owner) is Node shape)
+                    part = shape;
+            }
+
             if (target != null)
-                target.TakeHit(p.Damage, p.Shooter, hitPos, part: n);
+                target.TakeHit(p.Damage, p.Shooter, hitPos, part: part);
         }
 
         // spawn impact VFX/SFX here
@@ -506,11 +516,17 @@ public partial class ProjectileManager : Node3D
         // from each target's surface (BlastSize). One target, one verdict (TeamEntity.TakeHit):
         // anyone in the open dies anywhere in the radius, a vehicle or structure only close in.
         // Who sits hidden inside something is left to it - he dies if it is wrecked or pierced.
+        // Who is sheltered (in a trench, the blast outside it) is not reached at all.
+        var sheltered = new HashSet<TeamEntity>();
+        foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+            if (node is IBlastShelter shelter)
+                shelter.AddSheltered(center, sheltered);
+
         foreach (var group in new[] { EntityGroup.GROUND_UNIT, EntityGroup.AIR_UNIT, EntityGroup.GARRISONS })
         {
             foreach (var node in GetTree().GetNodesInGroup(group))
             {
-                if (node is not TeamEntity target || !target.IsVisibleInTree()) continue;
+                if (node is not TeamEntity target || !target.IsVisibleInTree() || sheltered.Contains(target)) continue;
 
                 float d = Mathf.Max(0f, target.GlobalPosition.DistanceTo(center) - target.BlastSize);
                 if (d >= p.BlastRadius) continue;

@@ -26,13 +26,20 @@ public partial class Crate : TeamEntity, IPassengers
 
     /// <summary>
     /// How many times a supply crate (<see cref="CrateContent.GRENADES"/>) can still be worked for
-    /// its goods. The crate is gone once the last one is taken.
+    /// its goods, or how many structures a crate that holds several (<see cref="HoldsSeveral"/>) can
+    /// still put up. The crate is gone once the last one is taken.
     /// </summary>
     [Export]
     public int Charges { get; set; } = 3;
 
     /// <summary>A crate of goods handed out to soldiers, as opposed to one that builds a structure.</summary>
     public bool IsSupply => Content == CrateContent.GRENADES;
+
+    /// <summary>
+    /// A crate of several structures: each placed and unpacked takes one <see cref="Charges"/>, and
+    /// the crate stays (still pulled by whoever pulls it) to be placed again until the last.
+    /// </summary>
+    public bool HoldsSeveral => Content is CrateContent.SANDBAGS or CrateContent.TRENCH;
 
     /// <summary>The soldier pulling the crate, or null when it lies on its own.</summary>
     public TeamEntity Dragger => _owner;
@@ -250,6 +257,8 @@ public partial class Crate : TeamEntity, IPassengers
         {
             CrateContent.SMALL_TOWER => SmallTower.SCENE_PATH,
             CrateContent.BROWNING_TURRET => BrowningTurret.SCENE_PATH,
+            CrateContent.SANDBAGS => Sandbags.SCENE_PATH,
+            CrateContent.TRENCH => Trench.SCENE_PATH,
             _ => null
         };
     }
@@ -257,7 +266,8 @@ public partial class Crate : TeamEntity, IPassengers
     /// <summary>
     /// Unpacks the crate into <paramref name="site"/>: the structure it carries goes in as the
     /// site's child, so it stands exactly where and how the player placed it, at zero build
-    /// progress. Lets go of whoever was dragging it and takes the crate out of the world.
+    /// progress. Lets go of whoever was dragging it and takes the crate out of the world - unless
+    /// it <see cref="HoldsSeveral"/> and has more left, when it only spends one and stays.
     /// Returns the new structure, or null if the content has no scene behind it.
     /// </summary>
     public Node3D BuildContent(Node3D site)
@@ -268,6 +278,13 @@ public partial class Crate : TeamEntity, IPassengers
 
         var structure = scene.Instantiate<Node3D>();
         site.AddChild(structure);
+
+        if (HoldsSeveral && --Charges > 0)
+        {
+            // Free to be planned again; the dragger keeps pulling it on to the next one.
+            Site = null;
+            return structure;
+        }
 
         ExitPassengers();
         QueueFree();

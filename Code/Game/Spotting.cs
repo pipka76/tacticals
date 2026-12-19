@@ -5,8 +5,10 @@ using tacticals.Code.Game;
 /// <summary>
 /// What each team knows about its enemies, for the minimap (War Thunder style). The game server
 /// (or the offline game) decides it, so a client never learns more than its team saw:
-/// - Spotted: some unit of the team has the enemy in range and line of sight; the mark follows it.
-///   A soldier on a Spot order sees much further, inside his binoculars' cone (Soldier.SpotCovers).
+/// - Spotted: some unit of the team has the enemy in its view cone, range and line of sight; the
+///   mark follows it. Nobody sees all round: a vehicle looks ahead of its nose (FovOf / RangeOf), a
+///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
+///   further, inside his binoculars' cone.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
 ///   in place of the soldier manning it.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
@@ -143,7 +145,7 @@ public partial class Spotting : Node
 			if (node is not ILookout post || node is not TeamEntity entity || !entity.IsMemberOf(team) || !post.IsWatching)
 				continue;
 			posts.Add(post);
-			watchers.Add(post.Watcher);
+			watchers.UnionWith(post.Watchers);
 		}
 
 		var spotters = new List<TeamEntity>();
@@ -260,21 +262,41 @@ public partial class Spotting : Node
 	{
 		Heli => 150f,
 		Artillery => 50f,
-		_ => 60f,
+		_ => 60f, // soldiers and tanks have their own cones: Soldier.SightCovers, Tank.SightCovers
+	};
+
+	/// <summary>Full width (degrees) of a vehicle's view cone, centred on its nose (-Z).</summary>
+	private static float FovOf(TeamEntity spotter) => spotter switch
+	{
+		Heli => 180f,
+		_ => 90f, // artillery
 	};
 
 	/// <summary>
-	/// Whether <paramref name="point"/> is close enough for <paramref name="spotter"/> to make out:
-	/// its all-round range, or further along a soldier's binoculars (the Spot order).
+	/// Whether <paramref name="point"/> is where <paramref name="spotter"/> can make it out - nobody
+	/// sees all round: a soldier in the cone he is looking with (Soldier.SightCovers - eyes, or
+	/// binoculars on a Spot order), a tank in its two (Tank.SightCovers), a heli or gun in its forward cone (FovOf) out to its range (RangeOf).
 	/// </summary>
 	private static bool Covers(TeamEntity spotter, Vector3 point)
 	{
+		if (spotter is Soldier soldier)
+			return soldier.SightCovers(point);
+		if (spotter is Tank tank)
+			return tank.SightCovers(point);
+
 		var from = spotter.GlobalPosition;
+		var to = new Vector2(point.X - from.X, point.Z - from.Z);
 		float range = RangeOf(spotter);
-		float dx = point.X - from.X, dz = point.Z - from.Z;
-		if (dx * dx + dz * dz <= range * range)
+		if (to.LengthSquared() > range * range)
+			return false;
+		if (to.LengthSquared() < 0.01f)
 			return true;
-		return spotter is Soldier soldier && soldier.SpotCovers(point);
+
+		var nose = -spotter.GlobalBasis.Z;
+		var forward = new Vector2(nose.X, nose.Z);
+		if (forward.LengthSquared() < 1e-6f) // pointing straight up or down: no facing to go by
+			return true;
+		return forward.Normalized().Dot(to.Normalized()) >= Mathf.Cos(Mathf.DegToRad(FovOf(spotter) / 2));
 	}
 
 	private static bool IsSeenBy(List<TeamEntity> spotters, List<ILookout> posts, TeamEntity enemy)

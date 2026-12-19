@@ -215,6 +215,8 @@ public partial class Plains : Node3D, IGameMap
 		var crates = Enumerable.Repeat(CrateContent.SMALL_TOWER, army.TowerCrateCount)
 			.Concat(Enumerable.Repeat(CrateContent.BROWNING_TURRET, army.TurretCrateCount))
 			.Concat(Enumerable.Repeat(CrateContent.GRENADES, army.GrenadeCrateCount))
+			.Concat(Enumerable.Repeat(CrateContent.SANDBAGS, army.SandbagCrateCount))
+			.Concat(Enumerable.Repeat(CrateContent.TRENCH, army.TrenchCrateCount))
 			.ToList();
 		var stack = NearestPassable(spawn - (middle - spawn).Normalized() * CRATE_OFFSET);
 		var crateSpots = GameUtils.BuildRingScatterSlots(stack, crates.Count, CRATE_SPACING);
@@ -534,6 +536,9 @@ public partial class Plains : Node3D, IGameMap
 			SetBands(_grassMaterial);
 			_grassMaterial.SetShaderParameter("band_strength", 1f);
 		}
+
+		// Trenches cut their hole into both.
+		GroundHoles.SetMaterials(_groundMaterial, _grassMaterial);
 	}
 
 	/// <summary>

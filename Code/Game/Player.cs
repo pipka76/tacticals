@@ -1146,6 +1146,10 @@ public partial class Player : Node3D
 				return;
 			}
 
+			// Content with nothing built behind it yet (trench): no blueprint to place.
+			if (Crate.ContentScenePath(crate.Content) == null)
+				return;
+
 			BeginPlacement(crate, builders);
 			return;
 		}

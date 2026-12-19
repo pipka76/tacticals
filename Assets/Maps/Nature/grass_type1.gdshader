@@ -14,6 +14,7 @@ uniform float sway_back : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform float light_steps = 3.0;
 
 #include "res://Assets/Maps/Nature/terrain_bands.gdshaderinc"
+#include "res://Assets/Maps/Nature/ground_holes.gdshaderinc"
 // 1 on the level's grass (Plains): tufts take the colour of the height band they stand in, like
 // the ground. 0 (the menu background) keeps grass_color.
 uniform float band_strength = 0.0;
@@ -68,6 +69,10 @@ void vertex() {
 }
 
 void fragment() {
+	// A tuft growing where the ground is cut away (a trench) goes with it.
+	if (in_ground_hole(node_pos_world))
+		discard;
+
 	// Color Variation
 	float noise = texture(wind_noise, node_pos_world.xz * 0.04).r;
 	noise = (noise + 2.5) / 3.5;

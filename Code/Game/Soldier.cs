@@ -19,11 +19,13 @@ public partial class Soldier : MovableTeamEntity
 	private SoundHandle? _sfxSound;
 	private const float AWARE_RADIUS = 50f;
 	/// <summary>
-	/// Alert radius: an enemy his team has spotted (on the minimap, by anyone) this close makes him turn
+	/// Alert radius: an enemy someone of his team is spotting right now (a live Spotted mark, not a Lost one) this close makes him turn
 	/// to face it (idle: he turns; on patrol: he walks on, looking that way), so his own SOLDIER_FOV cone gets to check whether he can shoot it.
 	/// </summary>
 	private const float ALERT_RADIUS = 70f;
 	private Vector2? _alertAt;
+	private double _alertT;
+	private ulong _alertFrame;
 	private const float AWARE_CHECK_INTERVAL = 0.2f;
 	private const float LOOKOUT_INTERVAL = 15f;
 	private const float LOOKOUT_DURATION = 8f;
@@ -115,6 +117,7 @@ public partial class Soldier : MovableTeamEntity
 		_synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
 		_animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
 		_parachute = GetNodeOrNull<Node3D>("Parachute");
+		_helmet = GetNodeOrNull<Node>("Helmet");
 		//_synchronizer.SetVisibilityFor();
 		AddChild(_rayCast);
 		AddToGroup(EntityGroup.GROUND_UNIT);
@@ -296,7 +299,6 @@ public partial class Soldier : MovableTeamEntity
 		}
 
 		// A spotted enemy near: he keeps walking but looks that way (over his shoulder if need be).
-		bool checkNow = !HoldFire && _awareT - delta <= 0.0;
 		if (_alertAt is Vector2 alert)
 		{
 			ResetLookout();
@@ -311,8 +313,7 @@ public partial class Soldier : MovableTeamEntity
 			SetNewState(TeamEntityStates.ATTACK);
 			EnqueueState(TeamEntityStates.PATROL);
 		}
-		else if (checkNow)
-			_alertAt = FindSpottedEnemyNear();
+		UpdateAlert(delta);
     }
 
 	private void HandleLookout(double delta, double duration = LOOKOUT_DURATION, double interval = LOOKOUT_INTERVAL)
@@ -705,24 +706,27 @@ public partial class Soldier : MovableTeamEntity
 	}
 
 	/// <summary>
-	/// Whether he is on a Spot order and <paramref name="point"/> is in his binoculars' cone and range.
-	/// The cone follows his eyes, so it sweeps with the lookout.
+	/// Whether <paramref name="point"/> is where he is looking: his eyes' SOLDIER_FOV cone out to
+	/// AWARE_RADIUS (the one he looks for targets with), or on a Spot order his binoculars' SPOT_FOV
+	/// cone out to SPOT_RANGE. Both follow his eyes, so they sweep with the lookout; nothing behind him.
 	/// </summary>
-	public bool SpotCovers(Vector3 point)
+	public bool SightCovers(Vector3 point)
 	{
-		if (!IsInState(TeamEntityStates.SPOT))
-			return false;
-
 		var to = new Vector2(point.X - GlobalPosition.X, point.Z - GlobalPosition.Z);
-		if (to.LengthSquared() > SPOT_RANGE * SPOT_RANGE)
-			return false;
-
 		if (to.LengthSquared() < 0.01f)
 			return true;
+
 		// Same forward as RotateTowards / IsInFieldOfView: yaw 0 faces -Z.
 		float yaw = (float)_eyeAngle + GlobalRotation.Y;
 		var look = new Vector2(-Mathf.Sin(yaw), -Mathf.Cos(yaw));
-		return look.Dot(to.Normalized()) >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
+		float dot = look.Dot(to.Normalized());
+		float d2 = to.LengthSquared();
+
+		if (d2 <= AWARE_RADIUS * AWARE_RADIUS && dot >= Mathf.Cos(Mathf.DegToRad(SOLDIER_FOV / 2)))
+			return true;
+		return IsInState(TeamEntityStates.SPOT)
+			&& d2 <= SPOT_RANGE * SPOT_RANGE
+			&& dot >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
 	}
 
 	private void HandleSpot(double delta)
@@ -773,11 +777,9 @@ public partial class Soldier : MovableTeamEntity
 
 	private void HandleIdle(double delta)
 	{
-		bool checkNow = !HoldFire && _awareT - delta <= 0.0;
 		if(CheckForEnemies(delta))
             EnqueueState(TeamEntityStates.ATTACK);
-		else if (checkNow)
-			_alertAt = FindSpottedEnemyNear();
+		UpdateAlert(delta);
 
 		if (_alertAt is Vector2 alert)
 		{
@@ -788,6 +790,30 @@ public partial class Soldier : MovableTeamEntity
 		else
 			HandleLookout(delta);
         TransitionToNextState();
+	}
+
+	/// <summary>
+	/// Keeps _alertAt on an enemy that is being spotted right now: re-read from Spotting every
+	/// AWARE_CHECK_INTERVAL (and at once when he comes back to idle/patrol from anything else), so
+	/// as soon as nobody of his team sees it any more he stops looking that way - he can't just know.
+	/// </summary>
+	private void UpdateAlert(double delta)
+	{
+		if (HoldFire)
+		{
+			_alertAt = null;
+			return;
+		}
+
+		ulong frame = Engine.GetProcessFrames();
+		bool resumed = frame - _alertFrame > 1;
+		_alertFrame = frame;
+
+		_alertT -= delta;
+		if (_alertT > 0.0 && !resumed)
+			return;
+		_alertT = AWARE_CHECK_INTERVAL;
+		_alertAt = FindSpottedEnemyNear();
 	}
 
 	/// <summary>
@@ -996,6 +1022,18 @@ public partial class Soldier : MovableTeamEntity
 
 	/// <summary>Hit: shot or blown up, his next step puts him in TERMINATED.</summary>
 	private bool _killed;
+
+	/// <summary>The helmet's own collision shape on top of the body box (Soldier.tscn).</summary>
+	private Node _helmet;
+
+	/// <summary>A bullet - any, the turret's too - that lands on the helmet glances off: he lives.</summary>
+	protected override bool HitPart(Node part, int punch, TeamEntity shooter)
+	{
+		if (_helmet == null || part != _helmet)
+			return false;
+		Main3d.Current.Audio.Play3D("metal_ricochet", GlobalPosition + Vector3.Up * 1.6f);
+		return true;
+	}
 
 	/// <summary>Any hit kills him (BreakAt 1). Inside a carrier he dies only through it (TeamEntity.Kill).</summary>
 	protected override void Break(TeamEntity shooter)

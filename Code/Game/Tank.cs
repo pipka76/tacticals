@@ -54,6 +54,85 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float AIM_TOLERANCE = 3f; // deg
     private const float MUZZLE_AHEAD = 3f;
     private const float MUZZLE_HEIGHT = 2f;
+
+    // What the crew sees (Spotting): a narrow cone always off the nose (the driver/gunner), and a
+    // wider, longer one that keeps turning all the way round the hull - the commander looking
+    // about, so only with the full crew of CrewSize aboard.
+    private const float FORWARD_RANGE = 70f;
+    private const float FORWARD_FOV = 30f;
+    private const float SCAN_RANGE = 100f;
+    private const float SCAN_FOV = 60f;
+    private const float SCAN_PERIOD = 4f; // seconds for one full turn
+
+    /// <summary>Where the looking-around cone points now, off the hull's nose (radians).</summary>
+    private float ScanAngle
+    {
+        get
+        {
+            // Each tank sweeps out of step with the others.
+            double phase = (GetInstanceId() % 1000) / 1000.0;
+            double t = Time.GetTicksMsec() / 1000.0 / SCAN_PERIOD + phase;
+            return (float)((t - Math.Floor(t)) * Math.Tau);
+        }
+    }
+
+    /// <summary>The whole crew is aboard, so the commander has his hands free to look about.</summary>
+    private bool HasLookout => _passengers.Count >= CrewSize;
+
+    /// <summary>
+    /// Whether <paramref name="point"/> lies in one of the crew's view cones: FORWARD_FOV ahead
+    /// within FORWARD_RANGE, or (full crew only) SCAN_FOV where the sweep is, within SCAN_RANGE.
+    /// Line of sight is Spotting's to check.
+    /// </summary>
+    public bool SightCovers(Vector3 point)
+    {
+        var to = new Vector2(point.X - GlobalPosition.X, point.Z - GlobalPosition.Z);
+        float d2 = to.LengthSquared();
+        if (d2 < 0.01f)
+            return true;
+
+        var dir = to.Normalized();
+        var nose = -GlobalBasis.Z;
+        var forward = new Vector2(nose.X, nose.Z);
+        if (forward.LengthSquared() < 1e-6f)
+            return true;
+        forward = forward.Normalized();
+
+        if (d2 <= FORWARD_RANGE * FORWARD_RANGE && forward.Dot(dir) >= Mathf.Cos(Mathf.DegToRad(FORWARD_FOV / 2)))
+            return true;
+        if (!HasLookout || d2 > SCAN_RANGE * SCAN_RANGE)
+            return false;
+        // Rotating the nose by the sweep: same sense as yaw (Y up), yaw 0 facing -Z.
+        var scan = ScanDirection(forward);
+        return scan.Dot(dir) >= Mathf.Cos(Mathf.DegToRad(SCAN_FOV / 2));
+    }
+
+    private Vector2 ScanDirection(Vector2 forward)
+    {
+        float a = ScanAngle;
+        // A yaw of a turns (x, z) to (x cos a + z sin a, -x sin a + z cos a).
+        return new Vector2(forward.X * Mathf.Cos(a) + forward.Y * Mathf.Sin(a),
+                           -forward.X * Mathf.Sin(a) + forward.Y * Mathf.Cos(a));
+    }
+
+    /// <summary>Debug overlay: both view cones (the sweep is the simulating peer's).</summary>
+    private void RegisterSight()
+    {
+        if (GameDebug.Current == null || !GameDebug.Current.IsEnabled)
+            return;
+        var nose = -GlobalBasis.Z;
+        var forward = new Vector2(nose.X, nose.Z);
+        if (forward.LengthSquared() < 1e-6f)
+            return;
+        forward = forward.Normalized();
+        var scan = ScanDirection(forward);
+        var space = GetWorld3D().DirectSpaceState;
+        var eye = GlobalPosition + Vector3.Up * 1.5f;
+        var exclude = new Godot.Collections.Array<Rid> { GetRid() };
+        GameDebug.Current.RegisterSight(space, eye, new Vector3(forward.X, 0, forward.Y), FORWARD_FOV, FORWARD_RANGE, exclude);
+        if (HasLookout)
+            GameDebug.Current.RegisterSight(space, eye, new Vector3(scan.X, 0, scan.Y), SCAN_FOV, SCAN_RANGE, exclude);
+    }
     
     public Tank()
     {
@@ -86,6 +165,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
         if (IsInState(TeamEntityStates.TERMINATED))
             return;
 
+        RegisterSight();
         HandleAnimation();
 
         if (_attackT > 0.0)

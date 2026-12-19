@@ -1,0 +1,5 @@
+[gd_scene format=3 uid="uid://bkhmdiowan5ye"]
+
+[ext_resource type="PackedScene" uid="uid://v2lhymo4vbu8" path="res://Assets/Game/Trench.glb" id="1_n8cy6"]
+
+[node name="TrenchCol" unique_id=735320061 instance=ExtResource("1_n8cy6")]

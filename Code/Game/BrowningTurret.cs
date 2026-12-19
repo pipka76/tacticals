@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 namespace tacticals.Code.Game;
@@ -359,7 +360,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
         && Gunner is { } g && GodotObject.IsInstanceValid(g) && !g.IsInState(TeamEntityStates.TERMINATED);
 
-    public TeamEntity Watcher => Gunner;
+    public IEnumerable<TeamEntity> Watchers { get { if (Gunner != null) yield return Gunner; } }
 
     /// <summary>What the gunner makes out: the spotting arc off the barrel, as far as the gun reaches.</summary>
     public bool Sees(TeamEntity target) =>

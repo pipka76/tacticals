@@ -30,6 +30,8 @@ public partial class ArmyGrid : VBoxContainer
         CRATE_TOWER = 0x0801,
         CRATE_TURRET = 0x0901,
         CRATE_GRENADES = 0x0A01,
+        CRATE_SANDBAGS = 0x0B01,
+        CRATE_TRENCH = 0x0C01,
     }
 
     /// <summary>One entry of the catalog: what it places, its name and its in-game icon.</summary>
@@ -45,6 +47,8 @@ public partial class ArmyGrid : VBoxContainer
         new(UnitType.CRATE_TOWER, "Tower crate", "res://Assets/UI/Crates/SmallTower.svg", true),
         new(UnitType.CRATE_TURRET, "Turret crate", "res://Assets/UI/Crates/BrowningTurret.svg", true),
         new(UnitType.CRATE_GRENADES, "Grenade crate", "res://Assets/UI/Crates/Grenades.svg", true),
+        new(UnitType.CRATE_SANDBAGS, "Sandbag crate", "res://Assets/UI/Crates/Sandbags.svg", true),
+        new(UnitType.CRATE_TRENCH, "Trench crate", "res://Assets/UI/Crates/Trench.svg", true),
     };
 
     // Same defaults as BattleHud's palette, so the menu and the battle look alike.
@@ -207,6 +211,12 @@ public partial class ArmyGrid : VBoxContainer
                     break;
                 case UnitType.CRATE_GRENADES:
                     aSetup.GrenadeCrateCount++;
+                    break;
+                case UnitType.CRATE_SANDBAGS:
+                    aSetup.SandbagCrateCount++;
+                    break;
+                case UnitType.CRATE_TRENCH:
+                    aSetup.TrenchCrateCount++;
                     break;
             }
         }

@@ -325,7 +325,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
     public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
         && Occupant is { } o && GodotObject.IsInstanceValid(o) && !o.IsInState(TeamEntityStates.TERMINATED);
 
-    public TeamEntity Watcher => Occupant;
+    public IEnumerable<TeamEntity> Watchers { get { if (Occupant != null) yield return Occupant; } }
 
     /// <summary>What the occupant makes out through a slit: within AWARE_RADIUS of the cabin, in a window's arc, in sight.</summary>
     public bool Sees(TeamEntity target)

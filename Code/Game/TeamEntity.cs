@@ -435,13 +435,14 @@ public partial class TeamEntity : CharacterBody3D
     public virtual bool LetsThrough(int punch, Node part) => false;
 
     /// <summary>
-    /// A bullet landed on <paramref name="part"/>, a collider of this one with a meaning of its own
-    /// (a heli's engine). Return true when that settles the hit; false judges it as usual.
+    /// A bullet landed on <paramref name="part"/> (the collision shape it hit; walk up for its
+    /// collider), a part of this one with a meaning of its own (a heli's engine, a soldier's
+    /// helmet). Return true when that settles the hit; false judges it as usual.
     /// </summary>
     protected virtual bool HitPart(Node part, int punch, TeamEntity shooter) => false;
 
     /// <param name="blast">An explosion's punch rather than a bullet's: it can wreck, never pierce.</param>
-    /// <param name="part">The collider a bullet hit, if known (see <see cref="HitPart"/>).</param>
+    /// <param name="part">The collision shape a bullet hit, if known (see <see cref="HitPart"/>).</param>
     public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos, bool blast = false, Node part = null)
     {
         if (IsInState(TeamEntityStates.TERMINATED) || IsQueuedForDeletion())

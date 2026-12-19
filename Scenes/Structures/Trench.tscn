@@ -1,0 +1,24 @@
+[gd_scene format=3 uid="uid://boueiq32hwkbh"]
+
+[ext_resource type="PackedScene" uid="uid://bkhmdiowan5ye" path="res://Scenes/Structures/TrenchCol.tscn" id="1_s20fg"]
+[ext_resource type="Script" uid="uid://dt0tlrsd1ycq2" path="res://Code/Game/Trench.cs" id="1_trnch"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pick"]
+size = Vector3(5, 1.6, 2.2)
+
+[node name="Trench" type="CharacterBody3D" unique_id=570872839]
+collision_layer = 0
+collision_mask = 0
+script = ExtResource("1_trnch")
+
+[node name="TrenchCol" parent="." unique_id=735320061 instance=ExtResource("1_s20fg")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, -1.2, 0)
+
+[node name="PickBody" type="StaticBody3D" parent="." unique_id=735320062]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PickBody" unique_id=735320063]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.1)
+shape = SubResource("BoxShape3D_pick")
+disabled = true

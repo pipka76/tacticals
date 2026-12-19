@@ -9,5 +9,9 @@ public enum CrateContent
     SMALL_TOWER,
     BROWNING_TURRET,
     /// <summary>Not a structure: a soldier who works the crate is handed a grenade, a few times over (see <see cref="Crate.Charges"/>).</summary>
-    GRENADES
+    GRENADES,
+    /// <summary>Short sandbag walls: one crate puts up <see cref="Crate.Charges"/> of them, one site at a time.</summary>
+    SANDBAGS,
+    /// <summary>Trenches, dug slowly: one crate is <see cref="Crate.Charges"/> of them, one site at a time.</summary>
+    TRENCH
 }

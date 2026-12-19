@@ -1024,7 +1024,11 @@ bind/40/bone = -1
 bind/40/pose = Transform3D(0.99991703, 0.011096288, 0.00564035, 0.0056260396, 0.0013568462, -0.99998325, -0.011104323, 0.9999374, 0.0012942451, -0.18130991, -0.17464428, 0.0004492009)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_wb4q1"]
-size = Vector3(5.504614, 17.867867, 3.542633)
+size = Vector3(5.504614, 14.27, 3.542633)
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_helmet"]
+height = 3.4
+radius = 2.9
 
 [node name="Soldier" type="CharacterBody3D" unique_id=1030931429]
 transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, 0, 0)
@@ -1339,8 +1343,12 @@ mesh = SubResource("ArrayMesh_k6pn8")
 skin = SubResource("Skin_vcige")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=254120577]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3487239, 8.959461, 0.51542664)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3487239, 7.1605, 0.51542664)
 shape = SubResource("BoxShape3D_wb4q1")
+
+[node name="Helmet" type="CollisionShape3D" parent="." unique_id=1817305523]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 16.1, 0.2)
+shape = SubResource("CylinderShape3D_helmet")
 
 [node name="Parachute" parent="." unique_id=608928862 instance=ExtResource("4_chute")]
 transform = Transform3D(10, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0)
