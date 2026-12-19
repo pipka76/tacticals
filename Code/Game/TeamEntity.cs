@@ -410,8 +410,9 @@ public partial class TeamEntity : CharacterBody3D
     protected virtual int BreakAt => 1;
 
     /// <summary>
-    /// The punch that goes through without wrecking it and kills one of those inside (the turret
-    /// through a tower or a heli). Never by default.
+    /// The punch of a bullet that goes through without wrecking it and kills one of those inside
+    /// (the turret through a tower or a heli). Never by default. A blast never pierces: one too far
+    /// to wreck the thing leaves those inside alone.
     /// </summary>
     protected virtual int PierceAt => int.MaxValue;
 
@@ -426,7 +427,8 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     public virtual float BlastSize => 0.5f;
 
-    public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos)
+    /// <param name="blast">An explosion's punch rather than a bullet's: it can wreck, never pierce.</param>
+    public void TakeHit(int pDamage, TeamEntity pShooter, Vector3 hitPos, bool blast = false)
     {
         if (IsInState(TeamEntityStates.TERMINATED) || IsQueuedForDeletion())
             return;
@@ -436,7 +438,7 @@ public partial class TeamEntity : CharacterBody3D
 
         if (pDamage >= BreakAt)
             Break(pShooter);
-        else if (pDamage >= PierceAt)
+        else if (!blast && pDamage >= PierceAt)
             KillPassenger(pShooter);
     }
 

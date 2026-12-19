@@ -484,7 +484,7 @@ public partial class ProjectileManager : Node3D
 
                 int dmg = Mathf.RoundToInt(p.Damage * (1f - d / p.BlastRadius));
                 if (dmg > 0)
-                    target.TakeHit(dmg, p.Shooter, center);
+                    target.TakeHit(dmg, p.Shooter, center, blast: true);
             }
         }
 
