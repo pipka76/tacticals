@@ -50,9 +50,9 @@ public partial class CampainDemo :  Node3D, IGameMap
     public IEnumerable<TeamEntity> GetEntities(TeamMembership? memberOf = null)
     {
         if (!memberOf.HasValue)
-            return _entities.GetChildren().Cast<TeamEntity>().AsEnumerable();
+            return _entities.GetChildren().OfType<TeamEntity>().AsEnumerable();
 
-        return _entities.GetChildren().Cast<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
+        return _entities.GetChildren().OfType<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
     }
     
     public Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE)
