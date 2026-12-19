@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://dhnokjolswbl1"]
 
+[ext_resource type="Theme" path="res://Assets/UI/Theme/FieldTabs.tres" id="99_theme"]
 [ext_resource type="PackedScene" uid="uid://k1x2anf5atdu" path="res://Scenes/Menus/RegisterMenu.tscn" id="1_j688s"]
 [ext_resource type="Script" uid="uid://vjq5o7rg7dk7" path="res://Code/UI/LoginMenu.cs" id="1_od607"]
-[ext_resource type="Texture2D" uid="uid://dv515eov7bg77" path="res://Assets/UI/menuBackground.png" id="2_mgyt2"]
 
 [node name="LoginMenu" type="Control" unique_id=352959870]
 layout_mode = 3
@@ -11,138 +11,119 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("99_theme")
 script = ExtResource("1_od607")
 
-[node name="Background" type="TextureRect" parent="." unique_id=2038706485]
+[node name="Scrim" type="ColorRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("2_mgyt2")
+color = Color(0.122, 0.165, 0.118, 0.35)
 
-[node name="MarginContainer" type="MarginContainer" parent="." unique_id=412502252]
+[node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 20
 
-[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer" unique_id=260060940]
+[node name="Panel" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
+theme_type_variation = &"GlassPanel"
 
-[node name="Title" type="Label" parent="MarginContainer/VBoxContainer" unique_id=614237751]
-custom_minimum_size = Vector2(0, 200)
+[node name="VBox" type="VBoxContainer" parent="Center/Panel"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 60
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"TitleLabel"
 text = "LOG IN"
-horizontal_alignment = 1
-vertical_alignment = 1
 
-[node name="Error" type="Label" parent="MarginContainer/VBoxContainer" unique_id=214999950]
-custom_minimum_size = Vector2(500, 100)
+[node name="Hint" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 0
-theme_override_colors/font_color = Color(0.921569, 0, 0, 1)
-theme_override_font_sizes/font_size = 50
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_type_variation = &"MutedLabel"
+text = "Log in to join battles and keep your rank."
 
-[node name="BottomContainer" type="GridContainer" parent="MarginContainer/VBoxContainer" unique_id=1437618453]
+[node name="Error" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_vertical = 3
-columns = 2
+theme_type_variation = &"ErrorLabel"
+autowrap_mode = 3
 
-[node name="Email" type="Label" parent="MarginContainer/VBoxContainer/BottomContainer" unique_id=270382400]
-custom_minimum_size = Vector2(200, 200)
+[node name="EmailLabel" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 5
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 50
-text = "EMAIL:"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_type_variation = &"SectionLabel"
+text = "EMAIL"
 
-[node name="EInput" type="LineEdit" parent="MarginContainer/VBoxContainer/BottomContainer" unique_id=1383683759]
-custom_minimum_size = Vector2(0, 100)
+[node name="EInput" type="LineEdit" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 45
+placeholder_text = "you@example.com"
 
-[node name="Password" type="Label" parent="MarginContainer/VBoxContainer/BottomContainer" unique_id=931573247]
-custom_minimum_size = Vector2(200, 200)
+[node name="PasswordLabel" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 5
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 50
-text = "PASSWORD:"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_type_variation = &"SectionLabel"
+text = "PASSWORD"
 
-[node name="PInput" type="LineEdit" parent="MarginContainer/VBoxContainer/BottomContainer" unique_id=1839140343]
-custom_minimum_size = Vector2(0, 100)
+[node name="PInput" type="LineEdit" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 45
 secret = true
 
-[node name="RememberMe" type="CheckBox" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(0, 100)
+[node name="RememberMe" type="CheckBox" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 50
+size_flags_horizontal = 0
 text = "Remember me"
 
-[node name="HBoxContainer2" type="HBoxContainer" parent="MarginContainer/VBoxContainer" unique_id=788898842]
-custom_minimum_size = Vector2(0, 150)
+[node name="Gap" type="Control" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 6)
 layout_mode = 2
-size_flags_horizontal = 4
+mouse_filter = 2
 
-[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HBoxContainer2" unique_id=1452915849]
-custom_minimum_size = Vector2(600, 50)
+[node name="Buttons" type="HBoxContainer" parent="Center/Panel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 50
-text = "Don't have an account yet:"
+theme_override_constants/separation = 12
 
-[node name="btnRegister" type="Button" parent="MarginContainer/VBoxContainer/HBoxContainer2" unique_id=1374652746]
-custom_minimum_size = Vector2(300, 50)
+[node name="btnLogin" type="Button" parent="Center/Panel/VBox/Buttons"]
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 50
-text = " REGISTER"
-
-[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer/VBoxContainer" unique_id=832794473]
-custom_minimum_size = Vector2(0, 200)
-layout_mode = 2
-theme_override_constants/separation = 100
-alignment = 1
-
-[node name="btnLogin" type="Button" parent="MarginContainer/VBoxContainer/HBoxContainer" unique_id=1173653291]
-custom_minimum_size = Vector2(200, 0)
-layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 64
+size_flags_horizontal = 3
+theme_type_variation = &"PrimaryButton"
 text = "Log in"
 
-[node name="btnCancel" type="Button" parent="MarginContainer/VBoxContainer/HBoxContainer" unique_id=415352081]
-custom_minimum_size = Vector2(200, 0)
+[node name="btnCancel" type="Button" parent="Center/Panel/VBox/Buttons"]
+custom_minimum_size = Vector2(160, 56)
 layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 64
 text = "Cancel"
+
+[node name="Separator" type="HSeparator" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="Register" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Center/Panel/VBox/Register"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"MutedLabel"
+text = "Don't have an account yet?"
+
+[node name="btnRegister" type="Button" parent="Center/Panel/VBox/Register"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+text = "Register"
 
 [node name="RegisterMenu" parent="." unique_id=36452221 instance=ExtResource("1_j688s")]
 visible = false
 layout_mode = 1
 
-[connection signal="pressed" from="MarginContainer/VBoxContainer/HBoxContainer2/btnRegister" to="." method="OnRegisterPressed"]
-[connection signal="pressed" from="MarginContainer/VBoxContainer/HBoxContainer/btnLogin" to="." method="OnLoginPressed"]
-[connection signal="pressed" from="MarginContainer/VBoxContainer/HBoxContainer/btnCancel" to="." method="OnCancelPressed"]
+[connection signal="pressed" from="Center/Panel/VBox/Register/btnRegister" to="." method="OnRegisterPressed"]
+[connection signal="pressed" from="Center/Panel/VBox/Buttons/btnLogin" to="." method="OnLoginPressed"]
+[connection signal="pressed" from="Center/Panel/VBox/Buttons/btnCancel" to="." method="OnCancelPressed"]
+[connection signal="text_submitted" from="Center/Panel/VBox/PInput" to="." method="OnPasswordSubmitted"]

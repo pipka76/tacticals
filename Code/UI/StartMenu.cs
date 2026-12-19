@@ -3,16 +3,32 @@ using Godot;
 using System;
 using tacticals_api_server.Domain;
 
+/// <summary>
+/// Step 1 of the battle flow and the home of the menus (Field Tabs design): the game mode and
+/// To battle (the army is picked later, in PrepareForBattle). The TopBar's tabs open the other pages kept here
+/// (<see cref="Page"/>); the login dialog is a child too.
+/// </summary>
 public partial class StartMenu : Control, IGameMenu
 {
-    TextureButton _hamButton;
-    HBoxContainer _popupMenu;
-    Control _optionsMenu;
-    Control _loginMenu;
+    /// <summary>What the StartMenu shows, picked by the TopBar's tabs.</summary>
+    public enum Page
+    {
+        Home,
+        Profile,
+        Ranks,
+        Options,
+    }
 
-    private bool _isLoggedIn = false;
+    public static StartMenu Current { get; private set; }
+
+    private Control _home;
+    private Control _profileMenu;
+    private Control _optionsMenu;
+    private Control _leaderboardMenu;
+    private Control _loginMenu;
+
     private GameMode _gameModeSelected = GameMode.CLASSIC;
-    
+
     private enum GameMode
     {
         CLASSIC,
@@ -21,37 +37,42 @@ public partial class StartMenu : Control, IGameMenu
 
     public NavigateContext Context { get; set; }
 
+    /// <summary>The logged-in profile as the account button shows it, or null when logged out.</summary>
+    public string LoggedAs { get; private set; }
+
     public override void _Ready()
 	{
-        _popupMenu = GetNode<HBoxContainer>("StartMenuContents/PopupMenu");
-        _hamButton = GetNode<TextureButton>("StartMenuContents/VBoxContainer/TopMarginContainer/Hamburger");
+        Current = this;
+        _home = GetNode<Control>("Home");
+        _profileMenu = GetNode<Control>("ProfileMenu");
         _optionsMenu = GetNode<Control>("OptionsMenu");
+        _leaderboardMenu = GetNode<Control>("LeaderboardMenu");
         _loginMenu = GetNode<Control>("LoginMenu");
 
         // "Remember me": BattleServer precedes CanvasLayer in Main3d, so it's ready by now.
         _ = ((LoginMenu)_loginMenu).TryAutoLogin();
     }
 
+    /// <summary>Shows one page and marks its tab.</summary>
+    public void ShowPage(Page page)
+    {
+        _home.Visible = page == Page.Home;
+        _profileMenu.Visible = page == Page.Profile;
+        _leaderboardMenu.Visible = page == Page.Ranks;
+        _optionsMenu.Visible = page == Page.Options;
+        TopBar.Current?.SetActive(page);
+    }
+
     private void OnClassicMode(bool toggledOn)
     {
-        _gameModeSelected = GameMode.CLASSIC;
+        if (toggledOn)
+            _gameModeSelected = GameMode.CLASSIC;
     }
 
     private void OnTrainMode(bool toggledOn)
     {
-        _gameModeSelected = GameMode.TRAIN_DEFENSE;
-    }
-
-    private void OnShowPopupMenu()
-    {
-        _popupMenu.Visible = true;
-        _hamButton.Visible = false;
-    }
-
-    private void OnHidePopupMenu()
-    {
-        _popupMenu.Visible = false;
-        _hamButton.Visible = true;
+        if (toggledOn)
+            _gameModeSelected = GameMode.TRAIN_DEFENSE;
     }
 
     /// <summary>Started with "-- --offline": the Battle button skips the login check.</summary>
@@ -75,34 +96,26 @@ public partial class StartMenu : Control, IGameMenu
     {
         if (context != null && context.Metadata.ContainsKey("LoggedAs"))
         {
-            var loginBtn = GetNode<Button>("StartMenuContents/VBoxContainer/TopMarginContainer/btnLoginLogout");
             context.Metadata.TryGetValue("LoggedAs", out string lasVal);
-            loginBtn.Text = lasVal;
-            _isLoggedIn = true;
+            LoggedAs = lasVal;
+            TopBar.Current?.SetAccount(LoggedAs);
+            return;
         }
+
+        ShowPage(Page.Home);
     }
 
-    private void OnLoginRegisterPressed()
+    /// <summary>The TopBar's account button: logs out, or opens the login dialog.</summary>
+    public void OnLoginRegisterPressed()
     {
-        if (_isLoggedIn)
+        if (LoggedAs != null)
         {
-            // logout
-            var loginBtn = GetNode<Button>("StartMenuContents/VBoxContainer/TopMarginContainer/btnLoginLogout");
             BattleServer.Current.Logout();
             SavedLogin.Clear();
-            loginBtn.Text = "LOGIN/REGISTER";
-            _isLoggedIn = false;
+            LoggedAs = null;
+            TopBar.Current?.SetAccount(null);
         }
         else
-        {
-            // show login dialog
             _loginMenu.Visible = true;
-        }
-    }
-   
-    private void OnOptionsPressed()
-    {
-        this.Visible = false;
-        _optionsMenu.Visible = true;
     }
 }

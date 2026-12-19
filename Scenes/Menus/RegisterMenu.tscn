@@ -1,7 +1,7 @@
-[gd_scene load_steps=3 format=3 uid="uid://k1x2anf5atdu"]
+[gd_scene format=3 uid="uid://k1x2anf5atdu"]
 
+[ext_resource type="Theme" path="res://Assets/UI/Theme/FieldTabs.tres" id="99_theme"]
 [ext_resource type="Script" path="res://Code/UI/RegisterMenu.cs" id="1_fu4h5"]
-[ext_resource type="Texture2D" uid="uid://dv515eov7bg77" path="res://Assets/UI/menuBackground.png" id="1_uysfs"]
 
 [node name="RegisterMenu" type="Control"]
 layout_mode = 3
@@ -10,119 +10,93 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("99_theme")
 script = ExtResource("1_fu4h5")
 
-[node name="Background" type="TextureRect" parent="."]
+[node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("1_uysfs")
 
-[node name="MarginContainer" type="MarginContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 20
-
-[node name="TopContainer" type="VBoxContainer" parent="MarginContainer"]
+[node name="Panel" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
+theme_type_variation = &"GlassPanel"
 
-[node name="Title" type="Label" parent="MarginContainer/TopContainer"]
-custom_minimum_size = Vector2(0, 150)
+[node name="VBox" type="VBoxContainer" parent="Center/Panel"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 60
-text = "REGISTER ACCOUNT"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_override_constants/separation = 12
 
-[node name="Error" type="Label" parent="MarginContainer/TopContainer"]
-custom_minimum_size = Vector2(500, 100)
+[node name="Title" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 4
-size_flags_vertical = 0
-theme_override_colors/font_color = Color(0.921569, 0, 0, 1)
-theme_override_font_sizes/font_size = 50
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_type_variation = &"TitleLabel"
+text = "REGISTER"
 
-[node name="BottomContainer" type="GridContainer" parent="MarginContainer/TopContainer"]
+[node name="Hint" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_vertical = 3
-columns = 2
+theme_type_variation = &"MutedLabel"
+text = "Create an account. Your in-game name is what other players see."
+autowrap_mode = 3
 
-[node name="InGameName" type="Label" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(200, 200)
+[node name="Error" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-size_flags_horizontal = 5
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 50
-text = "IN GAME NAME:"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_type_variation = &"ErrorLabel"
+autowrap_mode = 3
 
-[node name="IGNInput" type="LineEdit" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(0, 100)
+[node name="NameLabel" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"SectionLabel"
+text = "IN-GAME NAME"
+
+[node name="IGNInput" type="LineEdit" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+max_length = 32
+
+[node name="EmailLabel" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"SectionLabel"
+text = "EMAIL"
+
+[node name="EInput" type="LineEdit" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+placeholder_text = "you@example.com"
+
+[node name="PasswordLabel" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"SectionLabel"
+text = "PASSWORD"
+
+[node name="PInput" type="LineEdit" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+secret = true
+
+[node name="Gap" type="Control" parent="Center/Panel/VBox"]
+custom_minimum_size = Vector2(0, 6)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Buttons" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="btnRegister" type="Button" parent="Center/Panel/VBox/Buttons"]
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 45
+theme_type_variation = &"PrimaryButton"
+text = "Create account"
 
-[node name="Email" type="Label" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(200, 200)
+[node name="btnCancel" type="Button" parent="Center/Panel/VBox/Buttons"]
+custom_minimum_size = Vector2(160, 56)
 layout_mode = 2
-size_flags_horizontal = 5
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 50
-text = "EMAIL:"
-horizontal_alignment = 1
-vertical_alignment = 1
+text = "Back"
 
-[node name="EInput" type="LineEdit" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(0, 100)
-layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 45
-
-[node name="Password" type="Label" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(200, 200)
-layout_mode = 2
-size_flags_horizontal = 5
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 50
-text = "PASSWORD:"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="PInput" type="LineEdit" parent="MarginContainer/TopContainer/BottomContainer"]
-custom_minimum_size = Vector2(0, 100)
-layout_mode = 2
-size_flags_vertical = 4
-theme_override_font_sizes/font_size = 45
-
-[node name="HBoxContainer" type="HBoxContainer" parent="MarginContainer/TopContainer"]
-custom_minimum_size = Vector2(0, 150)
-layout_mode = 2
-theme_override_constants/separation = 100
-alignment = 1
-
-[node name="btnRegister" type="Button" parent="MarginContainer/TopContainer/HBoxContainer"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 64
-text = "Register"
-
-[node name="btnCancel" type="Button" parent="MarginContainer/TopContainer/HBoxContainer"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 64
-text = "Cancel"
-
-[connection signal="pressed" from="MarginContainer/TopContainer/HBoxContainer/btnRegister" to="." method="OnRegisterActionPressed"]
-[connection signal="pressed" from="MarginContainer/TopContainer/HBoxContainer/btnCancel" to="." method="OnCancelPressed"]
+[connection signal="pressed" from="Center/Panel/VBox/Buttons/btnRegister" to="." method="OnRegisterActionPressed"]
+[connection signal="pressed" from="Center/Panel/VBox/Buttons/btnCancel" to="." method="OnCancelPressed"]
+[connection signal="text_submitted" from="Center/Panel/VBox/PInput" to="." method="OnPasswordSubmitted"]

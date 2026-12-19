@@ -13,7 +13,7 @@ public partial class BattleMenu : Control, IGameMenu
 	private const int MAX_MISSED_POLLS = 3;
 
 	private Container _playersList;
-	private HBoxContainer _playerTemplate;
+	private Control _playerTemplate;
 	private Button _readyButton;
 	private Button _startButton;
 	private Label _status;
@@ -31,7 +31,8 @@ public partial class BattleMenu : Control, IGameMenu
 		_startButton.Visible = false;
 		_startButton.Disabled = false;
 		_status.Text = string.Empty;
-		GetNode<Label>("MarginContainer/BattleLobby/PlayerHBoxContainer/MyName").Text =
+		ShowReady(false);
+		GetNode<Label>("Panel/VBox/Me/Row/MyName").Text =
 			BattleServer.Current.CurrentProfile?.Name ?? "---";
 		ClearPlayers();
 		RefreshBattle();
@@ -39,11 +40,11 @@ public partial class BattleMenu : Control, IGameMenu
 
 	public override void _Ready()
 	{
-		_playersList = GetNode<Container>("MarginContainer/BattleLobby/OtherPlayers");
-		_playerTemplate = GetNode<HBoxContainer>("MarginContainer/BattleLobby/AnotherPlayer");
-		_readyButton = GetNode<Button>("MarginContainer/BattleLobby/PlayerHBoxContainer/btnReady");
-		_startButton = GetNode<Button>("MarginContainer/BattleLobby/btnStartGame");
-		_status = GetNode<Label>("MarginContainer/BattleLobby/Status");
+		_playersList = GetNode<Container>("Panel/VBox/OtherPlayers");
+		_playerTemplate = GetNode<Control>("Panel/VBox/AnotherPlayer");
+		_readyButton = GetNode<Button>("Panel/VBox/Me/Row/btnReady");
+		_startButton = GetNode<Button>("btnStartGame");
+		_status = GetNode<Label>("Panel/VBox/Status");
 		_pollTimer = GetNode<Timer>("PollTimer");
 		this.VisibilityChanged += () =>
 		{
@@ -54,8 +55,16 @@ public partial class BattleMenu : Control, IGameMenu
 		};
 	}
 
+	/// <summary>Ready reads as olive "Ready ✓" once pressed, a plain "Ready" button before.</summary>
+	private void ShowReady(bool ready)
+	{
+		_readyButton.ThemeTypeVariation = ready ? "PrimaryButton" : "";
+		_readyButton.Text = ready ? "Ready ✓" : "Ready";
+	}
+
 	private async void OnReadyToPlay(bool toggled_on)
 	{
+		ShowReady(toggled_on);
 		_readyButton.Disabled = true;
 		await BattleServer.Current.SetPlayerReady(BattleId, toggled_on);
 		_readyButton.Disabled = false;
@@ -88,7 +97,7 @@ public partial class BattleMenu : Control, IGameMenu
 		}
 		_missedPolls = 0;
 
-		GetNode<Label>("MarginContainer/BattleLobby/BattleName").Text = battle.Name;
+		GetNode<Label>("Header/Row/Center/BattleName").Text = battle.Name.ToUpperInvariant();
 
 		if (battle.IsRunning)
 		{
@@ -103,11 +112,14 @@ public partial class BattleMenu : Control, IGameMenu
 			if (p.Id == myId)
 				continue;
 
-			var newp = (HBoxContainer) _playerTemplate.Duplicate();
+			var newp = (Control) _playerTemplate.Duplicate();
 			newp.Visible = true;
 			newp.Name = p.Id.ToString();
-			newp.GetNode<Label>("Name").Text = p.Name;
-			newp.GetNode<CheckButton>("rdyIndicator").SetPressedNoSignal(p.IsReady);
+			newp.GetNode<Label>("Row/Name").Text = p.Name;
+			var ready = newp.GetNode<Label>("Row/Ready");
+			ready.Text = p.IsReady ? "READY ✓" : "NOT READY";
+			// Olive when ready, muted grey-green while not.
+			ready.AddThemeColorOverride("font_color", p.IsReady ? new Color(0.31f, 0.42f, 0.227f) : new Color(0.353f, 0.388f, 0.337f));
 			_playersList.AddChild(newp);
 		}
 

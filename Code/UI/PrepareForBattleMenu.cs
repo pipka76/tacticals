@@ -23,6 +23,8 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 	private Button _deployButton;
 	private TextureRect _minimap;
 	private ArmyGrid _armyGrid;
+	/// <summary>The army layout panel around the grid, shown once the map is here.</summary>
+	private Control _armyPanel;
 
 	// One retry with a fresh ticket if the first connection attempt fails.
 	private bool _retried;
@@ -33,11 +35,12 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 
 	public override void _Ready()
 	{
-		_status = GetNode<Label>("MarginContainer/Prepare/Top/Info/Status");
-		_progress = GetNode<Label>("MarginContainer/Prepare/Top/Info/Progress");
-		_deployButton = GetNode<Button>("MarginContainer/Prepare/Top/Info/btnDeploy");
-		_minimap = GetNode<TextureRect>("MarginContainer/Prepare/Top/MinimapFrame/Minimap");
-		_armyGrid = GetNode<ArmyGrid>("MarginContainer/Prepare/ArmyGrid");
+		_status = GetNode<Label>("Left/InfoPanel/VBox/Status");
+		_progress = GetNode<Label>("Left/InfoPanel/VBox/Progress");
+		_deployButton = GetNode<Button>("Right/btnDeploy");
+		_minimap = GetNode<TextureRect>("Left/InfoPanel/VBox/MinimapFrame/Minimap");
+		_armyPanel = GetNode<Control>("Right/ArmyPanel");
+		_armyGrid = GetNode<ArmyGrid>("Right/ArmyPanel/VBox/ArmyGrid");
 		// Remembered for the next battle.
 		_armyGrid.LayoutChanged += () => Main3d.Current.Session.ArmyLayout = _armyGrid.GetLayout();
 
@@ -57,7 +60,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		// Picked once the map is here (OnMapReceived).
 		_armyGrid.SetLayout(Main3d.Current.Session.ArmyLayout);
 		_armyGrid.Editable = true;
-		_armyGrid.Visible = false;
+		_armyPanel.Visible = false;
 		_demo = context?.Command == DEMO_COMMAND;
 		_demoMap = null;
 		if (_demo)
@@ -159,7 +162,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 
 		_minimap.Texture = ImageTexture.CreateFromImage(Minimap.CreateImage(map));
 		_deployButton.Disabled = false;
-		_armyGrid.Visible = true;
+		_armyPanel.Visible = true;
 		_status.Text = "Choose your army for this map, then Deploy.";
 	}
 

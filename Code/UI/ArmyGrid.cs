@@ -57,6 +57,19 @@ public partial class ArmyGrid : VBoxContainer
     [Export] public Color PlaceBadColor = new(1f, 0.3f, 0.3f, 0.35f);
     [Export] public int CatalogSlotSize = 72;
 
+    // Boxes: catalog slots, placed units and the grid itself. The defaults are the battle HUD's dark
+    // look; the menus (Field Tabs theme) set olive units, ochre crates, square corners and a stripe.
+    [Export] public Color SlotColor = new(0, 0, 0, 0.55f);
+    [Export] public Color CrateSlotColor = new(0, 0, 0, 0.55f);
+    [Export] public Color SlotArmedColor = new(0.1f, 0.3f, 0.5f, 0.85f);
+    [Export] public Color UnitBoxColor = new(0.05f, 0.08f, 0.12f, 0.85f);
+    [Export] public Color CrateBoxColor = new(0.05f, 0.08f, 0.12f, 0.85f);
+    [Export] public Color GridColor = new(0, 0, 0, 0.25f);
+    /// <summary>Left-edge stripe of the catalog slots; none when StripeWidth is 0.</summary>
+    [Export] public Color StripeColor = new(0, 0, 0, 0);
+    [Export] public int StripeWidth = 0;
+    [Export] public int CornerRadius = 3;
+
     private record UnitPlacement
     {
         public UnitType Unit;
@@ -91,30 +104,33 @@ public partial class ArmyGrid : VBoxContainer
     private UnitPlacement[][] _army;
     private Panel _gridPanel;
     private HBoxContainer _catalogSlots;
-    private Label _summary;
     private UnitType _selectedUnit;
     private int _unitId;
     /// <summary>The cell under the mouse, or (-1, -1) when it is off the grid.</summary>
     private Vector2I _hoverCell = new(-1, -1);
     private readonly Dictionary<UnitType, Texture2D> _icons = new();
     private readonly Dictionary<UnitType, (Button Button, TextureRect Icon, Label Count)> _slots = new();
-    private StyleBoxFlat _slotNormal, _slotHover, _slotArmed, _unitBox;
+    private StyleBoxFlat _slotNormal, _slotHover, _crateSlotNormal, _crateSlotHover, _slotArmed, _unitBox, _unitBoxHover, _crateBox, _crateBoxHover;
 
     public override void _Ready()
     {
         _gridPanel = GetNode<Panel>("GridPanel");
         _catalogSlots = GetNode<HBoxContainer>("Catalog/Slots");
-        _summary = GetNode<Label>("Summary");
 
-        _slotNormal = SlotStyle(new Color(0, 0, 0, 0.55f));
-        _slotHover = SlotStyle(new Color(0.15f, 0.15f, 0.15f, 0.75f));
-        _slotArmed = SlotStyle(new Color(0.1f, 0.3f, 0.5f, 0.85f));
-        _unitBox = SlotStyle(new Color(0.05f, 0.08f, 0.12f, 0.85f));
+        _slotNormal = SlotStyle(SlotColor, true);
+        _slotHover = SlotStyle(Hovered(SlotColor), true);
+        _crateSlotNormal = SlotStyle(CrateSlotColor, true);
+        _crateSlotHover = SlotStyle(Hovered(CrateSlotColor), true);
+        _slotArmed = SlotStyle(SlotArmedColor, true);
+        _unitBox = SlotStyle(UnitBoxColor, false);
+        _unitBoxHover = SlotStyle(Hovered(UnitBoxColor), false);
+        _crateBox = SlotStyle(CrateBoxColor, false);
+        _crateBoxHover = SlotStyle(Hovered(CrateBoxColor), false);
 
         foreach (var entry in Catalog)
             _icons[entry.Unit] = GD.Load<Texture2D>(entry.IconPath);
 
-        _gridPanel.AddThemeStyleboxOverride("panel", SlotStyle(new Color(0, 0, 0, 0.25f)));
+        _gridPanel.AddThemeStyleboxOverride("panel", SlotStyle(GridColor, false));
         _gridPanel.Draw += DrawGrid;
         _gridPanel.GuiInput += OnGridPanelInput;
         _gridPanel.MouseExited += () => SetHoverCell(new Vector2I(-1, -1));
@@ -241,10 +257,12 @@ public partial class ArmyGrid : VBoxContainer
             FocusMode = FocusModeEnum.None,
             TooltipText = $"{entry.Name} ({w}x{h})",
         };
-        button.AddThemeStyleboxOverride("normal", _slotNormal);
-        button.AddThemeStyleboxOverride("hover", _slotHover);
+        var (normal, hover) = SlotStyles(entry);
+        button.AddThemeStyleboxOverride("normal", normal);
+        button.AddThemeStyleboxOverride("hover", hover);
         button.AddThemeStyleboxOverride("pressed", _slotArmed);
-        button.AddThemeStyleboxOverride("disabled", _slotNormal);
+        button.AddThemeStyleboxOverride("disabled", normal);
+        button.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
         button.Pressed += () => SelectUnit(_selectedUnit == entry.Unit ? UnitType.NONE : entry.Unit);
 
         var icon = new TextureRect
@@ -260,7 +278,7 @@ public partial class ArmyGrid : VBoxContainer
         icon.OffsetRight = icon.OffsetBottom = -pad;
         button.AddChild(icon);
 
-        var size = OutlinedLabel($"{w}x{h}", 11);
+        var size = OutlinedLabel($"{w}x{h}", 13);
         size.Position = new Vector2(4, 1);
         button.AddChild(size);
 
@@ -302,16 +320,13 @@ public partial class ArmyGrid : VBoxContainer
         {
             var (button, icon, count) = _slots[entry.Unit];
             bool armed = entry.Unit == _selectedUnit;
-            button.AddThemeStyleboxOverride("normal", armed ? _slotArmed : _slotNormal);
-            button.AddThemeStyleboxOverride("hover", armed ? _slotArmed : _slotHover);
+            var (normal, hover) = SlotStyles(entry);
+            button.AddThemeStyleboxOverride("normal", armed ? _slotArmed : normal);
+            button.AddThemeStyleboxOverride("hover", armed ? _slotArmed : hover);
             icon.Modulate = armed ? SelectedColor : ColorOf(entry.Unit);
             count.Text = counts.TryGetValue(entry.Unit, out var n) ? $"×{n}" : "";
         }
 
-        var parts = Catalog.Where(e => counts.ContainsKey(e.Unit)).Select(e => $"{counts[e.Unit]} {e.Name.ToLowerInvariant()}{(counts[e.Unit] > 1 ? "s" : "")}");
-        var summary = string.Join(", ", parts);
-        _summary.Text = (summary.Length > 0 ? summary : "Empty army")
-            + "   ·   Left click: place   ·   Right click: remove";
         _gridPanel.QueueRedraw();
     }
 
@@ -337,7 +352,8 @@ public partial class ArmyGrid : VBoxContainer
             var (w, h) = Footprint(unit);
             var rect = new Rect2(new Vector2(col, row) * cell + Vector2.One * gap, new Vector2(w, h) * cell - Vector2.One * gap * 2);
             bool hovered = _hoverCell.X >= 0 && _army[_hoverCell.Y][_hoverCell.X].Id == _army[row][col].Id;
-            _gridPanel.DrawStyleBox(hovered ? _slotHover : _unitBox, rect);
+            bool crate = IsCrate(unit);
+            _gridPanel.DrawStyleBox(crate ? (hovered ? _crateBoxHover : _crateBox) : (hovered ? _unitBoxHover : _unitBox), rect);
             DrawIcon(unit, rect, ColorOf(unit));
         }
 
@@ -367,7 +383,15 @@ public partial class ArmyGrid : VBoxContainer
         _gridPanel.DrawTextureRect(texture, new Rect2(rect.GetCenter() - size / 2, size), false, color);
     }
 
-    private Color ColorOf(UnitType unit) => Catalog.FirstOrDefault(e => e.Unit == unit)?.IsCrate == true ? CrateColor : FriendlyColor;
+    private Color ColorOf(UnitType unit) => IsCrate(unit) ? CrateColor : FriendlyColor;
+
+    private static bool IsCrate(UnitType unit) => Catalog.FirstOrDefault(e => e.Unit == unit)?.IsCrate == true;
+
+    private (StyleBoxFlat Normal, StyleBoxFlat Hover) SlotStyles(CatalogEntry entry) =>
+        entry.IsCrate ? (_crateSlotNormal, _crateSlotHover) : (_slotNormal, _slotHover);
+
+    /// <summary>A box colour under the mouse: a little lighter, and opaque-er when see-through.</summary>
+    private static Color Hovered(Color c) => new(c.Lightened(0.12f), Math.Min(1f, c.A + 0.2f));
 
     private Vector2 CellSize() => new(_gridPanel.Size.X / ARMY_GRID_COLS, _gridPanel.Size.Y / ARMY_GRID_ROWS);
 
@@ -473,10 +497,16 @@ public partial class ArmyGrid : VBoxContainer
             }
     }
 
-    private static StyleBoxFlat SlotStyle(Color background)
+    /// <param name="slot">A catalog slot (a control): gets the stripe on its left edge.</param>
+    private StyleBoxFlat SlotStyle(Color background, bool slot)
     {
         var style = new StyleBoxFlat { BgColor = background };
-        style.SetCornerRadiusAll(3);
+        style.SetCornerRadiusAll(CornerRadius);
+        if (slot && StripeWidth > 0)
+        {
+            style.BorderWidthLeft = StripeWidth;
+            style.BorderColor = StripeColor;
+        }
         return style;
     }
 }

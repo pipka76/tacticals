@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 /// <summary>
 /// Step 2 of the battle flow: lists the battles on the API that haven't started yet, and
@@ -19,7 +20,7 @@ public partial class LobbyMenu : Control, IGameMenu
 	public override void _Ready()
 	{
 		_refreshTimer = GetNode<Timer>("RefreshTimer");
-		_error = GetNode<Label>("MarginContainer/CreateJoinBattle/Error");
+		_error = GetNode<Label>("Panel/VBox/Error");
 		this.VisibilityChanged += OnVisibilityChanged;
 	}
 
@@ -50,8 +51,8 @@ public partial class LobbyMenu : Control, IGameMenu
 
 	private void OnGetRegisteredBattles(IEnumerable<tacticals_api_server.Domain.Battle> battles)
 	{
-		var battlesRoot = GetNode<Container>("MarginContainer/CreateJoinBattle/HBoxContainer/ScrollContainer/VBoxContainer/ExistingGames");
-		var battleTemplate = GetNode<Control>("MarginContainer/CreateJoinBattle/HBoxContainer/ScrollContainer/VBoxContainer/hostedGameTemplate");
+		var battlesRoot = GetNode<Container>("Panel/VBox/Scroll/ExistingGames");
+		var battleTemplate = GetNode<Control>("Panel/VBox/BattleTemplate");
 
 		foreach (Node child in battlesRoot.GetChildren())
 		{
@@ -59,15 +60,22 @@ public partial class LobbyMenu : Control, IGameMenu
 			child.QueueFree();
 		}
 		
+		int count = 0;
 		foreach (var b in battles)
 		{
-			var bi = (Button)battleTemplate.Duplicate();
-			bi.Visible = true;
-			bi.Text = $"{b.Name} ({b.Peers?.Count ?? 0}/4)";
+			// One row per battle: name, host and players, Join.
+			var row = (Control)battleTemplate.Duplicate();
+			row.Visible = true;
+			row.GetNode<Label>("Row/Name").Text = b.Name;
+			var host = b.Peers?.FirstOrDefault(p => p.Id == b.Owner)?.Name;
+			var players = $"{b.Peers?.Count ?? 0}/4 players";
+			row.GetNode<Label>("Row/Info").Text = string.IsNullOrEmpty(host) ? players : $"{host} · {players}";
 			var battleId = b.ID;
-			bi.Pressed += () => BattleSelected(battleId);
-			battlesRoot.AddChild(bi);
+			row.GetNode<Button>("Row/btnJoin").Pressed += () => BattleSelected(battleId);
+			battlesRoot.AddChild(row);
+			count++;
 		}
+		GetNode<Control>("Panel/VBox/Empty").Visible = count == 0;
 	}
 
 	private async void BattleSelected(Guid id)
@@ -83,16 +91,11 @@ public partial class LobbyMenu : Control, IGameMenu
 			_error.Text = "Could not join the battle (it is full or already started).";
 	}
 	
-	private void CreateNewBattleStep1()
-	{
-		GetNode<HBoxContainer>(
-			"MarginContainer/CreateJoinBattle/HBoxContainer/ScrollContainer/VBoxContainer/hBoxBattleName").Visible = true;
-	}
+	private void OnBattleNameSubmitted(string _) => CreateNewBattleFinal();
 
 	private async void CreateNewBattleFinal()
 	{
-		var battleName = GetNode<TextEdit>(
-			"MarginContainer/CreateJoinBattle/HBoxContainer/ScrollContainer/VBoxContainer/hBoxBattleName/TextEdit");
+		var battleName = GetNode<LineEdit>("Panel/VBox/Create/BattleName");
 		if (String.IsNullOrWhiteSpace(battleName.Text))
 		{
 			_error.Text = "Enter a battle name.";
