@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://nygqr22se08u" path="res://Assets/Game/SelectionRing.fbx" id="2_dmp1f"]
 [ext_resource type="Animation" uid="uid://d002hx1llosjl" path="res://Assets/Animations/Death.res" id="3_hifgf"]
 [ext_resource type="PackedScene" uid="uid://cofnjkg4fy605" path="res://Assets/Game/Parashute.glb" id="4_chute"]
+[ext_resource type="PackedScene" uid="uid://ddnwllxk1igdq" path="res://Assets/Game/Binoculars.glb" id="5_binoc"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_n3hgi"]
 properties/0/path = NodePath(".:position")
@@ -30,6 +31,9 @@ properties/6/replication_mode = 2
 properties/7/path = NodePath(".:NetEyeAngle")
 properties/7/spawn = true
 properties/7/replication_mode = 1
+properties/8/path = NodePath(".:NetBinoculars")
+properties/8/spawn = true
+properties/8/replication_mode = 2
 
 [sub_resource type="Animation" id="Animation_hifgf"]
 resource_name = "Aiming"
@@ -1341,6 +1345,14 @@ bones/40/scale = Vector3(1.0000052, 0.99999994, 1.0000001)
 [node name="SoldierMesh" type="MeshInstance3D" parent="GeneralSkeleton" unique_id=1395527465]
 mesh = SubResource("ArrayMesh_k6pn8")
 skin = SubResource("Skin_vcige")
+
+[node name="HeadAttachment" type="BoneAttachment3D" parent="GeneralSkeleton" unique_id=1530482117]
+bone_name = "Head"
+bone_idx = 5
+
+[node name="Binoculars" parent="GeneralSkeleton/HeadAttachment" unique_id=1883205046 instance=ExtResource("5_binoc")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.18, -0.3)
+visible = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=254120577]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3487239, 7.1605, 0.51542664)

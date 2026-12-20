@@ -7,7 +7,9 @@ namespace tacticals.Code.Game;
 public enum SoldierWeapon
 {
 	HANDGUN,
-	GRENADE
+	GRENADE,
+	/// <summary>Not for attacking: held to his face while he spots, or commands a tank from its hatch.</summary>
+	BINOCULARS
 }
 
 public partial class Soldier : MovableTeamEntity
@@ -73,7 +75,7 @@ public partial class Soldier : MovableTeamEntity
 	private Crate _armCrate;
 	private double _armT;
 	/// <summary>How far he makes out enemies through his binoculars on a Spot order, for the minimap (Spotting).</summary>
-	public const float SPOT_RANGE = 150f;
+	public const float SPOT_RANGE = 75f;
 	/// <summary>Total angle of the binoculars' view, degrees.</summary>
 	public const float SPOT_FOV = 30f;
 	/// <summary>Where he looks while spotting.</summary>
@@ -86,6 +88,17 @@ public partial class Soldier : MovableTeamEntity
 	private Vector2 _landAt;
 	/// <summary>The canopy on his back (Assets/Game/Parashute.glb), shown only while he comes down.</summary>
 	private Node3D _parachute;
+	/// <summary>The binoculars (Assets/Game/Binoculars.glb, on his head bone), shown while NetBinoculars.</summary>
+	private Node3D _binoculars;
+	/// <summary>Set every frame by the tank whose hatch he stands in (Tank.PlaceCrew); simulating peer only.</summary>
+	private bool _commanding;
+
+	/// <summary>
+	/// Whether he holds the binoculars to his face: spotting, or the commander of a tank. Decided by the
+	/// simulating peer and synchronized - clients can't tell a tank commander from the rest of the crew.
+	/// </summary>
+	[Export]
+	public bool NetBinoculars { get; set; }
 	/// <summary>What he is walking up to get into (BOARDING).</summary>
 	private TeamEntity _boardTarget;
 	/// <summary>Where he stood last frame, so BOARDING walks only while he actually moves (synced position, so every peer agrees).</summary>
@@ -117,6 +130,11 @@ public partial class Soldier : MovableTeamEntity
 		_synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
 		_animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
 		_parachute = GetNodeOrNull<Node3D>("Parachute");
+		_binoculars = GetNodeOrNull<Node3D>("GeneralSkeleton/HeadAttachment/Binoculars");
+		// Just a prop: the model's -col collider would sit on layer 1 (ground, bullets) at his face.
+		if (_binoculars != null)
+			foreach (var body in _binoculars.FindChildren("*", nameof(CollisionObject3D), true, false))
+				body.QueueFree();
 		_helmet = GetNodeOrNull<Node>("Helmet");
 		//_synchronizer.SetVisibilityFor();
 		AddChild(_rayCast);
@@ -202,6 +220,10 @@ public partial class Soldier : MovableTeamEntity
 			SetNewState(TeamEntityStates.TERMINATED);
 			return;
 		}
+
+		if (!IsInState(TeamEntityStates.BOARDED))
+			_commanding = false;
+		NetBinoculars = IsInState(TeamEntityStates.SPOT) || _commanding;
 
 		if (IsInState(TeamEntityStates.PARACHUTE))
 		{
@@ -347,7 +369,7 @@ public partial class Soldier : MovableTeamEntity
 		// Target can disappear (freed) or be unset.
 		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || !_enemyTarget.IsHostileTo(_teamMembership)
 			// The grenade is gone (or the target got out of reach): the rifle can't hurt it.
-			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(_enemyTarget.GlobalPosition + Vector3.Up * 1.2f)))
+			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(AimPointOf(_enemyTarget))))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -366,7 +388,7 @@ public partial class Soldier : MovableTeamEntity
 
 		var space = GetWorld3D().DirectSpaceState;
 		var myEye = GlobalPosition + Vector3.Up * 1.4f;
-		var enemyAim = _enemyTarget.GlobalPosition + Vector3.Up * 1.2f;
+		var enemyAim = AimPointOf(_enemyTarget);
 
 		// Visibility/LoS check
 		if (HasLineOfSight(space, myEye, _enemyTarget, enemyAim))
@@ -381,7 +403,24 @@ public partial class Soldier : MovableTeamEntity
 	}
 
 	/// <summary>The weapon his next attack uses. A grenade goes first, once; after it he is back on the handgun.</summary>
-	public SoldierWeapon Weapon => _hasGrenade ? SoldierWeapon.GRENADE : SoldierWeapon.HANDGUN;
+	public SoldierWeapon Weapon => NetBinoculars ? SoldierWeapon.BINOCULARS
+		: _hasGrenade ? SoldierWeapon.GRENADE : SoldierWeapon.HANDGUN;
+
+	/// <summary>The tank he is in puts him in its hatch as its commander (true) or not, every frame.</summary>
+	public void SetCommanding(bool commanding) => _commanding = commanding;
+
+	/// <summary>Height over a soldier's feet he aims at: the neck, just under the helmet (the body box stops at 1.43).</summary>
+	private const float NECK_HEIGHT = 1.35f;
+	/// <summary>Height over anything else's origin he aims at: about the middle of it.</summary>
+	private const float BODY_AIM_HEIGHT = 1.2f;
+
+	/// <summary>
+	/// Where he aims at <paramref name="target"/> - and checks his line of sight to. A soldier at the
+	/// neck, so one showing only chest and head (a tank commander in his hatch, a man in a trench)
+	/// is still seen and hit over the rim; anything else about its middle.
+	/// </summary>
+	private static Vector3 AimPointOf(TeamEntity target) =>
+		target.GlobalPosition + Vector3.Up * (target is Soldier ? NECK_HEIGHT : BODY_AIM_HEIGHT);
 
 	/// <summary>Whether he has a grenade and <paramref name="target"/> is within a throw.</summary>
 	private bool CanGrenade(Vector3 target)
@@ -900,8 +939,7 @@ public partial class Soldier : MovableTeamEntity
 			if (!entity.IsHostileTo(_teamMembership))
 				continue;
 
-			// Approx aim point: enemy center-ish
-			var enemyPos = entity.GlobalPosition + Vector3.Up * 1.2f;
+			var enemyPos = AimPointOf(entity);
 
 			// Not worth a bullet (a tank, a heli, an empty vehicle): only a grenade in throwing range.
 			if (!entity.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(enemyPos))
@@ -1092,6 +1130,9 @@ public partial class Soldier : MovableTeamEntity
 		// The canopy only while he comes down; from synced state, so every peer shows it.
 		if (_parachute != null)
 			_parachute.Visible = IsInState(TeamEntityStates.PARACHUTE);
+		// The binoculars to his face (no animation of their own yet); from synced NetBinoculars.
+		if (_binoculars != null)
+			_binoculars.Visible = NetBinoculars && !IsInState(TeamEntityStates.TERMINATED);
 		if (IsInState(TeamEntityStates.PARACHUTE) && _animPlayer.CurrentAnimation != "Idle")
 			_animPlayer.Play("Idle");
 

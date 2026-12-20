@@ -204,6 +204,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
         var commander = Commander;
         foreach (var p in _passengers)
         {
+            if (p is Soldier soldier)
+                soldier.SetCommanding(p == commander);
             if (p == commander)
             {
                 p.GlobalPosition = GlobalTransform * (_hatch + Vector3.Down * HATCH_DEPTH);

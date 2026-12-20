@@ -112,7 +112,13 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
     /// The frame the tower was placed in. The scene root carries a turn of its own to line the
     /// model up, so the window facings and heights are given relative to this, not the root.
     /// </summary>
-    private Transform3D PlacedFrame => GlobalTransform * Transform.AffineInverse();
+    private Transform3D PlacedFrame => GlobalTransform * _modelTurn.AffineInverse();
+    /// <summary>
+    /// The scene root's own turn, as instanced (taken in _Ready, before anyone places the tower).
+    /// Not simply its current Transform: a tower set straight into the level, not under a build
+    /// site, has its position in there too, and the frame would end up at the level's origin.
+    /// </summary>
+    private Transform3D _modelTurn = Transform3D.Identity;
 
     /// <summary>The middle of the cabin, level with the slits - where the occupant scans from.</summary>
     private Vector3 Eye => PlacedFrame * new Vector3(0f, WINDOW_HEIGHT, 0f);
@@ -122,6 +128,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
 
     public override void _Ready()
     {
+        _modelTurn = new Transform3D(Transform.Basis, Vector3.Zero);
         // SmallTower.tscn already carries both models as children; a tower instanced bare in code
         // has them loaded here instead, so either way the two stages exist.
         _inProgressStage = ResolveStage("SmallTower_InProgress", IN_PROGRESS_SCENE_PATH);

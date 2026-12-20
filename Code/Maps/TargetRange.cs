@@ -8,13 +8,12 @@ namespace tacticals.Code.Maps;
 /// A row of red targets along the south edge of the Campain Demo, for trying out weapons, wrecks
 /// and their effects: every kind of vehicle and structure, crewed and empty, and a few soldiers.
 /// None of them ever shoots back (<see cref="TeamEntity.HoldFire"/>) and none moves unless
-/// ordered. Each has a label naming what it is. Offline only, like the rest of the demo's units.
+/// ordered. Offline only, like the rest of the demo's units.
 /// </summary>
 public static class TargetRange
 {
     /// <summary>The row runs west to east along this line.</summary>
     private const float ROW_Z = 225f;
-    private const float LABEL_HEIGHT = 7f;
     /// <summary>Crews get in once the vehicles and structures have settled in the level.</summary>
     private const double CREW_DELAY = 0.5;
 
@@ -28,39 +27,40 @@ public static class TargetRange
 
     public static void Build(CampainDemo demo)
     {
-        var labels = new Node3D { Name = "TargetRangeLabels" };
-        demo.AddChild(labels);
         var crews = new List<(TeamEntity carrier, int count)>();
 
-        var tank = Spawn<TeamEntity>(demo, labels, TANK, 25f, "Tank, 3 crew");
+        var tank = Spawn<TeamEntity>(demo, TANK, 25f);
         crews.Add((tank, 3));
 
         // Empty but red: the enemy's parked vehicle, a decoy for spotting and fair game for a shell.
-        var emptyTank = Spawn<TeamEntity>(demo, labels, TANK, 48f, "Tank, empty");
+        var emptyTank = Spawn<TeamEntity>(demo, TANK, 48f);
         emptyTank.SetMembership(TeamMembership.NEUTRAL);
 
-        var heli = Spawn<TeamEntity>(demo, labels, HELI, 73f, "Heli, 2 aboard");
+        var heli = Spawn<TeamEntity>(demo, HELI, 73f);
         crews.Add((heli, 2));
 
-        var artillery = Spawn<TeamEntity>(demo, labels, ARTILLERY, 100f, "Artillery, crewed");
+        var artillery = Spawn<TeamEntity>(demo, ARTILLERY, 100f);
         crews.Add((artillery, 3));
 
-        var tower = SpawnStructure(demo, labels, SmallTower.SCENE_PATH, 125f, "Tower, 1 inside");
+        var tower = SpawnStructure(demo, SmallTower.SCENE_PATH, 125f);
         crews.Add((tower, 1));
 
-        var turret = SpawnStructure(demo, labels, BrowningTurret.SCENE_PATH, 148f, "Turret, gunner");
+        var turret = SpawnStructure(demo, BrowningTurret.SCENE_PATH, 148f);
         crews.Add((turret, 1));
 
         var crate = GD.Load<PackedScene>(CRATE).Instantiate<Crate>();
         crate.Content = CrateContent.GRENADES;
         demo.SpawnEntity(crate, new Vector2(168f, ROW_Z));
-        Label(labels, crate, "Crate");
 
         for (int i = 0; i < 3; i++)
         {
-            var soldier = Spawn<TeamEntity>(demo, labels, SOLDIER, 184f + i * 4f, i == 1 ? "Soldiers" : null);
+            var soldier = Spawn<TeamEntity>(demo, SOLDIER, 184f + i * 4f);
             soldier.RotationDegrees = new Vector3(0, 180, 0);
         }
+
+        // Dug and manned; its sandbag front (its -Z) faces north, towards the rest of the demo.
+        var trench = SpawnStructure(demo, Trench.SCENE_PATH, 210f);
+        crews.Add((trench, 3));
 
         demo.GetTree().CreateTimer(CREW_DELAY).Timeout += () =>
         {
@@ -69,24 +69,23 @@ public static class TargetRange
         };
     }
 
-    private static T Spawn<T>(CampainDemo demo, Node3D labels, string scene, float x, string label) where T : TeamEntity
+    private static T Spawn<T>(CampainDemo demo, string scene, float x) where T : TeamEntity
     {
         var unit = GD.Load<PackedScene>(scene).Instantiate<T>();
         // Before AddChild: the team colour is applied in _Ready.
         unit.SetMembership(TEAM, true);
         unit.HoldFire = true;
         demo.SpawnEntity(unit, new Vector2(x, ROW_Z));
-        if (label != null)
-            Label(labels, unit, label);
         return unit;
     }
 
     /// <summary>A finished structure standing on its own, without the build site a crate would leave.</summary>
-    private static TeamEntity SpawnStructure(CampainDemo demo, Node3D labels, string scene, float x, string label)
+    private static TeamEntity SpawnStructure(CampainDemo demo, string scene, float x)
     {
-        var structure = Spawn<TeamEntity>(demo, labels, scene, x, label);
-        // After AddChild: the stages it swaps between are found in _Ready.
-        ((IBuildable)structure).AddProgress(1f);
+        var structure = Spawn<TeamEntity>(demo, scene, x);
+        // After AddChild: the stages it swaps between are found in _Ready. Set outright - AddProgress
+        // is scaled by how fast it builds (a trench would only be a few percent dug).
+        ((IBuildable)structure).BuildProgress = 1f;
         return structure;
     }
 
@@ -111,19 +110,4 @@ public static class TargetRange
         }
     }
 
-    private static void Label(Node3D labels, Node3D unit, string text)
-    {
-        var label = new Label3D
-        {
-            Text = text,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            FontSize = 64,
-            OutlineSize = 12,
-            PixelSize = 0.04f,
-            Modulate = new Color(1f, 0.85f, 0.8f),
-            NoDepthTest = true,
-        };
-        labels.AddChild(label);
-        label.GlobalPosition = unit.GlobalPosition + Vector3.Up * LABEL_HEIGHT;
-    }
 }

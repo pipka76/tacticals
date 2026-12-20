@@ -39,13 +39,18 @@ public static class ExplosionEffect
 	/// <summary>
 	/// Draws one blast out of sight at <paramref name="hidden"/> (under the ground, but inside the
 	/// view), so its shaders are compiled before the first real one instead of stalling that frame.
+	/// Shrunk to nothing as well: the point is only behind whatever the camera ray hit first, which
+	/// may be a tree or a building with open ground behind it.
 	/// </summary>
+	private const float PREWARM_SCALE = 0.001f;
+
 	public static void Prewarm(Node3D parent, Vector3 hidden)
 	{
 		Build();
 		var root = new Node3D { Name = "ExplosionPrewarm" };
 		parent.AddChild(root);
 		root.GlobalPosition = hidden;
+		root.Scale = Vector3.One * PREWARM_SCALE;
 		AddAllParticles(root);
 		AddWreckEmitters(root);
 		var decal = new Decal { Size = Vector3.One, TextureAlbedo = _scorchTexture };
