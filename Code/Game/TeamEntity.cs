@@ -208,7 +208,7 @@ public partial class TeamEntity : CharacterBody3D
     {
         if (target == null || target == this || target is not IPassengers carrier)
             return false;
-        if ((GlobalPosition - target.GlobalPosition).Length() > carrier.BoardReach)
+        if (!IsInBoardReach(target, carrier))
             return false;
         if (!carrier.BoardPassenger(this))
             return false;
@@ -223,6 +223,16 @@ public partial class TeamEntity : CharacterBody3D
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Close enough to get in: measured flat, so a slope between them doesn't shorten the reach;
+    /// the height only keeps him out of a heli in the air.
+    /// </summary>
+    protected bool IsInBoardReach(TeamEntity target, IPassengers carrier)
+    {
+        var to = target.GlobalPosition - GlobalPosition;
+        return new Vector2(to.X, to.Z).Length() <= carrier.BoardReach && Mathf.Abs(to.Y) <= carrier.BoardReach;
     }
 
     private Crate CrateDraggedBy(TeamEntity unit)
