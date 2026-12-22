@@ -25,6 +25,9 @@ public partial class Main3d : Node
 	
 	public ProjectileManager Projectiles { get; internal set; }
 
+	/// <summary>Background music: the menu playlist, or the level's (IGameMap.MusicDir). Null when headless.</summary>
+	public MusicPlayer Music { get; private set; }
+
 	/// <summary>The battle the player is heading into, shared by the menus.</summary>
 	public ClientSession Session { get; } = new();
 
@@ -72,7 +75,8 @@ public partial class Main3d : Node
 
 			// Saved volumes onto the buses, then the background music (menus and battle alike).
 			GameSettings.Load();
-			AddChild(new MusicPlayer { Name = "Music" });
+			Music = new MusicPlayer { Name = "Music" };
+			AddChild(Music);
 		}
 
 		Audio = this.GetNode<AudioManager>("Audio");
@@ -190,6 +194,7 @@ public partial class Main3d : Node
 		UnloadLevel();
 		BattleHud.Current?.Close();
 		(GetNode("MenuBackground") as Node3D).Visible = true;
+		Music?.Play(MusicPlayer.MENU_DIR);
 	}
 
 	private void UnloadLevel()
@@ -221,6 +226,7 @@ public partial class Main3d : Node
 				map.GenerateLevel();
 
 			Map = map;
+			Music?.Play(map.MusicDir ?? MusicPlayer.MENU_DIR);
 			return map;
 		}
 

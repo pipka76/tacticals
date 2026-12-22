@@ -301,6 +301,8 @@ public partial class Plains : Node3D, IGameMap
 	    return _entities.GetChildren().OfType<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
     }
     
+	public string MusicDir => "res://Assets/Sounds/themes/ingame/plains";
+
 	public void GenerateLevel()
 	{
 		var mm = new MapGenerator(100, 100);
