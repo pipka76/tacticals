@@ -22,6 +22,11 @@ public partial class BattleCommands : Node
 		Current = this;
 	}
 
+	/// <summary>How near a loose crate a soldier has to be to be the one who pulls it to its site: as for boarding.</summary>
+	public const float CRATE_REACH = 5f;
+	/// <summary>Allowance on it when the order is carried out: they may have moved while the player was placing.</summary>
+	private const float CRATE_REACH_SLACK = 5f;
+
 	// Offline the local peer is the server too.
 	private bool IsLocal => Multiplayer.IsServer();
 
@@ -120,6 +125,42 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(LandRpc), paths, point);
 	}
 
+	/// <summary>
+	/// <paramref name="builders"/> put up what is in <paramref name="crate"/> at <paramref name="position"/>,
+	/// turned by <paramref name="yaw"/>; one of them pulls the crate there, unless someone already has it in tow.
+	/// </summary>
+	public void PlaceBuild(TeamMembership team, IReadOnlyList<TeamEntity> builders, Crate crate, Vector3 position, float yaw)
+	{
+		var paths = PathsOf(builders);
+		var cratePath = PathOf(crate);
+		if (IsLocal)
+			DoPlaceBuild(team, paths, cratePath, position, yaw);
+		else
+			RpcId(1, nameof(PlaceBuildRpc), paths, cratePath, position, yaw);
+	}
+
+	/// <summary><paramref name="builders"/> go and work on a site that isn't finished.</summary>
+	public void WorkOn(TeamMembership team, IReadOnlyList<TeamEntity> builders, BuildSite site)
+	{
+		var paths = PathsOf(builders);
+		var sitePath = PathOf(site);
+		if (IsLocal)
+			DoWorkOn(team, paths, sitePath);
+		else
+			RpcId(1, nameof(WorkOnRpc), paths, sitePath);
+	}
+
+	/// <summary><paramref name="soldiers"/> each take a grenade from a supply crate.</summary>
+	public void Arm(TeamMembership team, IReadOnlyList<TeamEntity> soldiers, Crate crate)
+	{
+		var paths = PathsOf(soldiers);
+		var cratePath = PathOf(crate);
+		if (IsLocal)
+			DoArm(team, paths, cratePath);
+		else
+			RpcId(1, nameof(ArmRpc), paths, cratePath);
+	}
+
 	#endregion
 
 	#region RPCs (game server)
@@ -185,6 +226,31 @@ public partial class BattleCommands : Node
 	{
 		if (TryGetSenderTeam(out var team))
 			DoLand(team, paths, point);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void PlaceBuildRpc(string[] paths, string cratePath, Vector3 position, float yaw)
+	{
+		if (!TryGetSenderTeam(out var team) || !position.IsFinite() || !float.IsFinite(yaw))
+			return;
+
+		// On the ground, whatever height the client says.
+		position.Y = Main3d.Current.Map.GetTerrainHeight(new Vector2(position.X, position.Z));
+		DoPlaceBuild(team, paths, cratePath, position, yaw);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void WorkOnRpc(string[] paths, string sitePath)
+	{
+		if (TryGetSenderTeam(out var team))
+			DoWorkOn(team, paths, sitePath);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void ArmRpc(string[] paths, string cratePath)
+	{
+		if (TryGetSenderTeam(out var team))
+			DoArm(team, paths, cratePath);
 	}
 
 	private bool TryGetSenderTeam(out TeamMembership team)
@@ -293,6 +359,96 @@ public partial class BattleCommands : Node
 			FindOwned(team, path)?.OrderLand(point);
 	}
 
+	private void DoPlaceBuild(TeamMembership team, string[] paths, string cratePath, Vector3 position, float yaw)
+	{
+		if (Find(cratePath) is not Crate crate || crate.IsQueuedForDeletion() || crate.IsStowed || crate.FallingFor.HasValue
+			|| Crate.ContentScenePath(crate.Content) == null)
+			return;
+
+		var builders = FindSoldiers(team, paths);
+
+		// Someone has to pull the crate to the site: whoever already is, else the nearest of them.
+		var carrier = crate.Dragger as Soldier;
+		if (carrier == null)
+		{
+			float best = CRATE_REACH + CRATE_REACH_SLACK;
+			foreach (var builder in builders)
+			{
+				float dist = builder.GlobalPosition.DistanceTo(crate.GlobalPosition);
+				if (dist > best)
+					continue;
+				best = dist;
+				carrier = builder;
+			}
+		}
+		if (carrier == null || !carrier.IsMemberOf(team))
+			return;
+
+		var transform = new Transform3D(new Basis(Vector3.Up, yaw), position);
+		if (!CanStandAt(crate, transform))
+			return;
+
+		if (crate.Dragger == null && !crate.BoardPassenger(carrier))
+			return;
+		if (!builders.Contains(carrier))
+			builders.Add(carrier);
+
+		BuildSite site;
+		if (Main3d.Current.Map is Plains plains)
+			site = plains.SpawnBuildSite(crate.Content, team, transform);
+		else
+		{
+			site = BuildSite.Planned(crate.Content, team);
+			crate.GetParent().AddChild(site, true);
+			site.GlobalTransform = transform;
+		}
+		if (site == null)
+			return;
+
+		site.Assign(crate);
+		foreach (var builder in builders)
+			builder.Build(site);
+	}
+
+	/// <summary>The player's preview was checked on their machine; the server's own ground has the last word.</summary>
+	private static bool CanStandAt(Crate crate, Transform3D transform)
+	{
+		var probe = BuildSite.Preview(crate);
+		crate.GetParent().AddChild(probe);
+		probe.GlobalTransform = transform;
+		bool placeable = probe.IsPlaceable();
+		probe.Free();
+		return placeable;
+	}
+
+	private void DoWorkOn(TeamMembership team, string[] paths, string sitePath)
+	{
+		// A structure going up takes anyone's work; a plan is its own team's alone.
+		var site = FindNode<BuildSite>(sitePath);
+		if (site == null || !site.IsCommitted || site.IsComplete || (!site.IsUnpacked && site.Team != team))
+			return;
+
+		foreach (var builder in FindSoldiers(team, paths))
+			builder.Build(site);
+	}
+
+	private void DoArm(TeamMembership team, string[] paths, string cratePath)
+	{
+		if (Find(cratePath) is not Crate { IsSupply: true } crate)
+			return;
+
+		foreach (var soldier in FindSoldiers(team, paths))
+			soldier.Arm(crate);
+	}
+
+	/// <summary>The team's soldiers among <paramref name="paths"/> who are on their own feet (or under a parachute).</summary>
+	private static List<Soldier> FindSoldiers(TeamMembership team, string[] paths)
+	{
+		return paths.Select(p => FindOwned(team, p)).OfType<Soldier>()
+			.Where(s => !s.IsInState(TeamEntityStates.TERMINATED) && !s.IsInState(TeamEntityStates.BOARDED))
+			.Distinct().ToList();
+	}
+
 	#endregion
 
 	#region Naming units
@@ -310,14 +466,16 @@ public partial class BattleCommands : Node
 		return units.Select(PathOf).Where(p => p.Length > 0).ToArray();
 	}
 
-	private static TeamEntity Find(string path)
+	private static TeamEntity Find(string path) => FindNode<TeamEntity>(path);
+
+	private static T FindNode<T>(string path) where T : Node
 	{
 		// Only below the level: a path from a client must not reach out of it.
 		var level = Level;
 		if (level == null || string.IsNullOrEmpty(path) || path.StartsWith("/") || path.Contains(".."))
 			return null;
 
-		return level.GetNodeOrNull<TeamEntity>(path);
+		return level.GetNodeOrNull<T>(path);
 	}
 
 	private static TeamEntity FindOwned(TeamMembership team, string path)

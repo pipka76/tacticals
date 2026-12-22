@@ -17,7 +17,7 @@ namespace tacticals.Code.Game;
 /// one in the trench is judged as in the open - it kills them. A shell close enough (tank, artillery;
 /// never a grenade) caves it in: they are buried with it, and it is a mound (TrenchBurried) from then on.
 /// </summary>
-public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBlastShelter
+public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBlastShelter, IGarrison
 {
     public const string SCENE_PATH = "res://Scenes/Structures/Trench.tscn";
     private const string BURIED_SCENE_PATH = "res://Scenes/Structures/TrenchBurried.tscn";
@@ -187,11 +187,22 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
 
     public override void _Process(double delta)
     {
+        // Network client: wrecked on the server, so it caves in here too.
+        if (!IsSimulated && IsInState(TeamEntityStates.TERMINATED) && !_cavedIn)
+            ShowCaveIn();
+
         if (!IsComplete || IsInState(TeamEntityStates.TERMINATED))
             return;
 
         if (!_opened)
             OpenForGarrison();
+
+        // Network client: the server runs the garrison, ShowCrew keeps us up to date.
+        if (!IsSimulated)
+        {
+            ReportDebug();
+            return;
+        }
 
         DropFallen();
 
@@ -205,6 +216,19 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
                 HandleCombat(post, delta);
 
         ReportDebug();
+    }
+
+    public IReadOnlyList<TeamEntity> Crew => System.Array.ConvertAll(_posts, post => post.Man);
+
+    public void ShowCrew(IReadOnlyList<TeamEntity> crew)
+    {
+        _passengers.Clear();
+        for (int i = 0; i < _posts.Length; i++)
+        {
+            _posts[i].Man = i < crew.Count ? crew[i] : null;
+            if (_posts[i].Man != null)
+                _passengers.Add(_posts[i].Man);
+        }
     }
 
     /// <summary>
@@ -422,7 +446,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     }
 
     /// <summary>The men in it are looked past: they don't block each other's view or shots.</summary>
-    private Godot.Collections.Array<Rid> Crew()
+    private Godot.Collections.Array<Rid> CrewRids()
     {
         var rids = new Godot.Collections.Array<Rid>();
         foreach (var post in _posts)
@@ -451,7 +475,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         if (eye.DistanceTo(aim) > AWARE_RADIUS || !InArc(eye, aim))
             return false;
 
-        return Sight.HasLineOfSight(this, eye, target, aim, Crew());
+        return Sight.HasLineOfSight(this, eye, target, aim, CrewRids());
     }
 
     public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED) && Watchers.GetEnumerator().MoveNext();
@@ -488,7 +512,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
 
     public bool SeesPoint(Vector3 point)
     {
-        var crew = Crew();
+        var crew = CrewRids();
         foreach (var post in _posts)
         {
             if (post.Man == null)
@@ -525,7 +549,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             return;
 
         var space = GetWorld3D().DirectSpaceState;
-        var crew = Crew();
+        var crew = CrewRids();
         foreach (var post in _posts)
             if (post.Man != null)
                 GameDebug.Current.RegisterSight(space, EyeOf(post), Front, HALF_ARC * 2f, AWARE_RADIUS, crew);
@@ -604,6 +628,20 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         }
         _passengers.Clear();
 
+        ShowCaveIn();
+
+        _teamMembership = TeamMembership.NEUTRAL;
+        ClearPendingStates();
+        SetNewState(TeamEntityStates.TERMINATED);
+        IsSelected = false;
+    }
+
+    private bool _cavedIn;
+
+    /// <summary>The look and the colliders of a trench caved in, on every peer.</summary>
+    private void ShowCaveIn()
+    {
+        _cavedIn = true;
         var transform = _model?.Transform ?? Transform3D.Identity;
         foreach (var node in GetNode("PickBody").FindChildren("*", nameof(CollisionShape3D), true, false))
             ((CollisionShape3D)node).SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
@@ -636,10 +674,5 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             AddChild(buried);
             DrawBothSides(buried);
         }
-
-        _teamMembership = TeamMembership.NEUTRAL;
-        ClearPendingStates();
-        SetNewState(TeamEntityStates.TERMINATED);
-        IsSelected = false;
     }
 }

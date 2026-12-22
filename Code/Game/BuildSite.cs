@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace tacticals.Code.Game;
@@ -5,12 +7,16 @@ namespace tacticals.Code.Game;
 /// <summary>
 /// The spot a crate's content is going to be built on. It lives through three phases:
 ///  - preview: the player is still choosing where and how it stands; it is just a blueprint
-///    following the mouse (<see cref="Commit"/> ends it);
+///    following the mouse (confirming orders the planned site in its place);
 ///  - planned: the blueprint stays on the ground while the crate is dragged over to it;
 ///  - unpacked: the crate has been turned into the real structure, which is this node's child, and
 ///    builders feed it progress until it is complete.
 /// Everything generic about building lives here, so a new crate content only needs a scene and an
 /// <see cref="IBuildable"/> on its root.
+///
+/// The preview is the player's own. Confirming it is an order (BattleCommands.PlaceBuild), and the
+/// planned site is made by whoever simulates the battle. In a network battle that is the game server;
+/// players get a copy (Plains.SpawnBuildSite) that only shows what the Net properties say.
 /// </summary>
 public partial class BuildSite : Node3D
 {
@@ -86,6 +92,126 @@ public partial class BuildSite : Node3D
         }
     }
 
+    /// <summary>Whose plan it is. While it is only planned, no other team gets to see it (Spotting).</summary>
+    public TeamMembership Team { get; private set; } = TeamMembership.NEUTRAL;
+
+    /// <summary>The structure standing here, once unpacked.</summary>
+    public Node3D Structure => _structure;
+
+    /// <summary>
+    /// A site already placed for good, before it enters the tree. The simulating peer promises it the
+    /// crate with <see cref="Assign"/>; a player's copy never has one.
+    /// </summary>
+    public static BuildSite Planned(CrateContent content, TeamMembership team)
+    {
+        return new BuildSite
+        {
+            Name = "BuildSite",
+            _content = content,
+            _committed = true,
+            Team = team
+        };
+    }
+
+    /// <summary>Promises <paramref name="crate"/> to this planned site.</summary>
+    public void Assign(Crate crate)
+    {
+        _crate = crate;
+        crate.Site = this;
+    }
+
+    #region Replication
+
+    /// <summary>Least time between two updates of a site to the players, s.</summary>
+    private const double SYNC_INTERVAL = 0.05;
+
+    // What the server last sent; only used on a network client.
+    private bool _netUnpacked;
+    private float _netProgress;
+    private int _netTeam;
+    private int _netState;
+    private string _netCrew = string.Empty;
+    private Vector3 _netGunPose;
+
+    [Export]
+    public bool NetUnpacked { get => IsUnpacked || _netUnpacked; set => _netUnpacked = value; }
+
+    [Export]
+    public float NetProgress { get => Buildable?.BuildProgress ?? _netProgress; set => _netProgress = value; }
+
+    /// <summary>The structure's TeamEntity.NetTeam.</summary>
+    [Export]
+    public int NetTeam { get => (_structure as TeamEntity)?.NetTeam ?? _netTeam; set => _netTeam = value; }
+
+    /// <summary>The structure's TeamEntity.NetState: wrecked or not.</summary>
+    [Export]
+    public int NetState { get => (_structure as TeamEntity)?.NetState ?? _netState; set => _netState = value; }
+
+    /// <summary>Names of those manning it by place (IGarrison.Crew), '/' between them, empty for a free place.</summary>
+    [Export]
+    public string NetCrew
+    {
+        get => _structure is IGarrison garrison && IsSimulated
+            ? string.Join('/', garrison.Crew.Select(m => m != null && IsInstanceValid(m) ? m.Name.ToString() : string.Empty))
+            : _netCrew;
+        set => _netCrew = value ?? string.Empty;
+    }
+
+    [Export]
+    public Vector3 NetGunPose { get => (_structure as IGarrison)?.GunPose ?? _netGunPose; set => _netGunPose = value; }
+
+    private bool IsSimulated => Multiplayer.IsServer();
+
+    /// <summary>Has the Net properties replicated. Before it enters the tree, on the server and the players alike.</summary>
+    public void AddSynchronizer(string name)
+    {
+        var config = new SceneReplicationConfig();
+        foreach (var property in new[] { nameof(NetUnpacked), nameof(NetProgress), nameof(NetTeam), nameof(NetState), nameof(NetCrew), nameof(NetGunPose) })
+        {
+            var path = new NodePath($".:{property}");
+            config.AddProperty(path);
+            config.PropertySetSpawn(path, true);
+            config.PropertySetReplicationMode(path, SceneReplicationConfig.ReplicationMode.OnChange);
+        }
+        AddChild(new MultiplayerSynchronizer { Name = name, ReplicationConfig = config, DeltaInterval = SYNC_INTERVAL });
+    }
+
+    /// <summary>Network client: brings the copy in line with what the server sent.</summary>
+    private void ShowReplicated()
+    {
+        if (!_netUnpacked)
+            return;
+        if (_structure == null)
+        {
+            var structure = Crate.CreateStructure(_content);
+            if (structure == null)
+                return;
+            AddChild(structure);
+            StandUp(structure);
+        }
+
+        if (Buildable is { } buildable && buildable.BuildProgress != _netProgress)
+            buildable.BuildProgress = _netProgress;
+        if (_structure is TeamEntity entity)
+        {
+            if (entity.NetTeam != _netTeam)
+                entity.NetTeam = _netTeam;
+            if (entity.NetState != _netState)
+                entity.NetState = _netState;
+        }
+        if (_structure is IGarrison garrison)
+        {
+            // Looked up every time: a man out of our sight is taken off this machine, and may come back.
+            var crew = new List<TeamEntity>();
+            foreach (var man in _netCrew.Split('/'))
+                crew.Add(man.Length > 0 ? GetParent().GetNodeOrNull<TeamEntity>(man) : null);
+            garrison.ShowCrew(crew);
+            garrison.GunPose = _netGunPose;
+        }
+    }
+
+    #endregion
+
     /// <summary>Makes a preview site for <paramref name="crate"/>. Add it to the level, then move it with the mouse.</summary>
     public static BuildSite Preview(Crate crate)
     {
@@ -119,6 +245,9 @@ public partial class BuildSite : Node3D
         _blueprint = CreateBlueprint();
         if (_blueprint != null)
             MeasureExtent(_blueprint);
+        // Already standing when it reached this player.
+        if (!IsSimulated)
+            ShowReplicated();
     }
 
     public override void _ExitTree()
@@ -128,7 +257,10 @@ public partial class BuildSite : Node3D
 
     public override void _Process(double delta)
     {
-        if (IsAbandoned)
+        // A player's own preview and copies of the server's sites: neither decides anything.
+        if (!IsSimulated)
+            ShowReplicated();
+        else if (IsAbandoned)
         {
             QueueFree();
             return;
@@ -165,14 +297,6 @@ public partial class BuildSite : Node3D
         }
 
         _progressBar.Value = buildable.BuildProgress;
-    }
-
-    /// <summary>Ends the preview: the site stays where it is and the crate is promised to it.</summary>
-    public void Commit()
-    {
-        _committed = true;
-        _crate.Site = this;
-        SetBlueprintColor(BLUEPRINT_COLOR);
     }
 
     /// <summary>
@@ -241,15 +365,22 @@ public partial class BuildSite : Node3D
         if (!_committed || !GodotObject.IsInstanceValid(_crate) || !IsCrateInReach())
             return false;
 
-        _structure = _crate.BuildContent(this);
+        var structure = _crate.BuildContent(this);
         _crate = null;
-        if (_structure == null)
+        if (structure == null)
             return false;
 
+        StandUp(structure);
+        return true;
+    }
+
+    /// <summary>The structure is in: it takes the blueprint's place and closes the ground under it.</summary>
+    private void StandUp(Node3D structure)
+    {
+        _structure = structure;
         _blueprint?.QueueFree();
         _blueprint = null;
         BlockGround();
-        return true;
     }
 
     /// <summary>

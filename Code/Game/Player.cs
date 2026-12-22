@@ -36,7 +36,6 @@ public partial class Player : Node3D
 	/// </summary>
 	private BuildSite _placement;
 	private Crate _placementCrate;
-	private Soldier _placementCarrier;
 	private readonly List<Soldier> _placementBuilders = new List<Soldier>();
 	private Vector3 _placementPos;
 	private Vector3 _placementNormal = Vector3.Up;
@@ -67,7 +66,6 @@ public partial class Player : Node3D
 	private const float CLICK_COOLDOWN = 0.2f;
 	private const float FORMATION_SPACING = 2f;   // distance between soldiers (XZ)
 	private const float FORMATION_JITTER = 0.35f;   // random jitter factor (0..1)
-	private const float CRATE_REACH = 5f;          // same reach as boarding
 	private const float PLACEMENT_MIN_DRAG = 0.5f;  // shorter drags keep the previous heading
 	private const float BOX_MIN_DRAG = 6f;          // pixels; a shorter drag is still a click
 	/// <summary>How far past the map edge the camera's look point may go, in metres.</summary>
@@ -1139,8 +1137,7 @@ public partial class Player : Node3D
 			// Supply crates are worked where they lie - nothing to place.
 			if (crate.IsSupply)
 			{
-				foreach (var builder in builders)
-					builder.Arm(crate);
+				BattleCommands.Current.Arm(_myTeam, builders, crate);
 				DeselectAllEntities();
 				return;
 			}
@@ -1155,8 +1152,7 @@ public partial class Player : Node3D
 
 		if (target is BuildSite site && !site.IsComplete)
 		{
-			foreach (var builder in builders)
-				builder.Build(site);
+			BattleCommands.Current.WorkOn(_myTeam, builders, site);
 			DeselectAllEntities();
 		}
 	}
@@ -1164,11 +1160,11 @@ public partial class Player : Node3D
 	private void BeginPlacement(Crate crate, List<Soldier> builders)
 	{
 		// Someone has to pull the crate to the site: whoever already is, else the nearest
-		// selected soldier in reach of it.
+		// selected soldier in reach of it. Only checked here - the order picks him again (DoPlaceBuild).
 		var carrier = crate.Dragger as Soldier;
 		if (carrier == null)
 		{
-			float best = CRATE_REACH;
+			float best = BattleCommands.CRATE_REACH;
 			foreach (var builder in builders)
 			{
 				float dist = builder.GlobalPosition.DistanceTo(crate.GlobalPosition);
@@ -1180,15 +1176,12 @@ public partial class Player : Node3D
 			}
 		}
 
-		if (carrier == null)
+		if (carrier == null || carrier.Team != _myTeam)
 			return;
 
 		_placementCrate = crate;
-		_placementCarrier = carrier;
 		_placementBuilders.Clear();
 		_placementBuilders.AddRange(builders);
-		if (!_placementBuilders.Contains(carrier) && carrier.Team == _myTeam)
-			_placementBuilders.Add(carrier);
 
 		_placementPos = crate.GlobalPosition;
 		_placementNormal = Vector3.Up;
@@ -1260,23 +1253,14 @@ public partial class Player : Node3D
 		_placement.ShowPlaceable(_placementPlaceable);
 	}
 
+	/// <summary>The preview goes; the site itself comes from whoever simulates the battle.</summary>
 	private void ConfirmPlacement()
 	{
-		var site = _placement;
-		site.Commit();
-
-		if (_placementCrate.Dragger == null && GodotObject.IsInstanceValid(_placementCarrier)
-			&& !_placementCarrier.IsInState(TeamEntityStates.TERMINATED))
-			_placementCrate.BoardPassenger(_placementCarrier);
-
-		foreach (var builder in _placementBuilders)
-		{
-			if (GodotObject.IsInstanceValid(builder) && !builder.IsInState(TeamEntityStates.TERMINATED))
-				builder.Build(site);
-		}
+		var builders = _placementBuilders.Where(b => IsInstanceValid(b) && !b.IsInState(TeamEntityStates.TERMINATED)).ToList();
+		BattleCommands.Current.PlaceBuild(_myTeam, builders, _placementCrate, _placementPos, _placementYaw);
 
 		DeselectAllEntities();
-		ClearPlacement();
+		CancelPlacement();
 	}
 
 	private void CancelPlacement()
@@ -1289,7 +1273,6 @@ public partial class Player : Node3D
 	{
 		_placement = null;
 		_placementCrate = null;
-		_placementCarrier = null;
 		_placementBuilders.Clear();
 	}
 

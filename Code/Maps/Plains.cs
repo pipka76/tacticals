@@ -40,6 +40,11 @@ public partial class Plains : Node3D, IGameMap
 	/// <summary>A crate; its content goes in the spawn data (SpawnNetworkCrate).</summary>
 	public const string UNIT_CRATE = "crate";
 
+	/// <summary>A build site (SpawnBuildSite); its content, place and turn go in the spawn data.</summary>
+	private const string KIND_BUILD_SITE = "build-site";
+	/// <summary>Sites so far, for their names.</summary>
+	private int _siteCounter;
+
 	// Replicates units the game server creates to every player, under Entities.
 	private MultiplayerSpawner _spawner;
 
@@ -87,6 +92,20 @@ public partial class Plains : Node3D, IGameMap
 			["name"] = name,
 		};
 		return _spawner.Spawn(data) as Crate;
+	}
+
+	/// <summary>Game server / offline: a planned build site of <paramref name="team"/>'s, replicated like a unit.</summary>
+	public BuildSite SpawnBuildSite(CrateContent content, TeamMembership team, Transform3D transform)
+	{
+		var data = new Godot.Collections.Dictionary
+		{
+			["kind"] = KIND_BUILD_SITE,
+			["team"] = (int)team,
+			["content"] = (int)content,
+			["transform"] = transform,
+			["name"] = $"Site{_siteCounter++}",
+		};
+		return _spawner.Spawn(data) as BuildSite;
 	}
 
 	/// <summary>Start corners sit this many blocks in from the map edges.</summary>
@@ -239,6 +258,8 @@ public partial class Plains : Node3D, IGameMap
 	{
 		var d = data.AsGodotDictionary();
 		var kind = d["kind"].AsString();
+		if (kind == KIND_BUILD_SITE)
+			return CreateBuildSite(d);
 		if (!UnitScenes.TryGetValue(kind, out var path))
 		{
 			GD.PrintErr($"Plains: unknown unit kind '{kind}'");
@@ -265,6 +286,18 @@ public partial class Plains : Node3D, IGameMap
 		if (Multiplayer.IsServer())
 			BattleNetwork.Current?.OnServerUnitCreated(unit);
 		return unit;
+	}
+
+	private BuildSite CreateBuildSite(Godot.Collections.Dictionary d)
+	{
+		var site = BuildSite.Planned((CrateContent)d["content"].AsInt32(), (TeamMembership)d["team"].AsInt32());
+		site.Name = d["name"].AsString();
+		// Entities is a plain Node, so the local transform is the global one.
+		site.Transform = d["transform"].AsTransform3D();
+		site.AddSynchronizer(BattleNetwork.SYNCHRONIZER);
+		if (Multiplayer.IsServer())
+			BattleNetwork.Current?.OnServerUnitCreated(site);
+		return site;
 	}
 
     private void LoadResources()

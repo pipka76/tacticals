@@ -201,11 +201,17 @@ public partial class Spotting : Node
 
 		if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer && BattleNetwork.Current != null)
 		{
+			var sites = new List<BuildSite>();
+			foreach (var node in GetTree().GetNodesInGroup(EntityGroup.BUILD_SITES))
+				if (node is BuildSite { IsCommitted: true } site)
+					sites.Add(site);
+
 			foreach (var (peer, team) in BattleNetwork.Current.ReadyPlayers())
 			{
 				var known = _knowledge[team];
 				SendMarks(peer, known);
 				BattleNetwork.Current.ShowUnits(peer, hideable, e => known.Shown.ContainsKey(e.GetInstanceId()));
+				BattleNetwork.Current.ShowUnits(peer, sites, s => ShowsSite(team, known, s));
 			}
 		}
 		else if (FogOfWar.Current?.Team is { } mine && _knowledge.TryGetValue(mine, out var ours))
@@ -213,6 +219,17 @@ public partial class Spotting : Node
 			foreach (var entity in hideable)
 				entity.SetFogged(!ours.Shown.ContainsKey(entity.GetInstanceId()));
 		}
+	}
+
+	/// <summary>
+	/// A plan is its own team's business; once something stands there it shows as that does. Sandbags
+	/// are no TeamEntity: the fog leaves them alone, as offline.
+	/// </summary>
+	private static bool ShowsSite(TeamMembership team, TeamKnowledge known, BuildSite site)
+	{
+		if (!site.IsUnpacked)
+			return site.Team == team;
+		return site.Structure is not TeamEntity structure || known.Shown.ContainsKey(structure.GetInstanceId());
 	}
 
 	private TeamKnowledge KnowledgeOf(TeamMembership team)

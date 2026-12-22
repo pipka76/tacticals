@@ -26,7 +26,7 @@ namespace tacticals.Code.Game;
 /// over the whole turret on the click-only Picking layer, which nothing but the player's mouse
 /// rays look at.
 /// </summary>
-public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILookout
+public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILookout, IGarrison
 {
     public const string SCENE_PATH = "res://Scenes/Structures/BrowningTurret.tscn";
 
@@ -175,6 +175,15 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         if (!_opened)
             OpenForGunner();
 
+        // Network client: the server runs the gun, we only show it.
+        if (!IsSimulated)
+        {
+            ShowGun(delta);
+            if (Gunner != null)
+                ReportDebug();
+            return;
+        }
+
         DropFallen();
 
         // The turret never moves, so the only thing it is ever ordered to do is let people out.
@@ -193,6 +202,61 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         StandAtGun(Gunner);
         ReportDebug();
         HandleGunnery(delta);
+    }
+
+    public IReadOnlyList<TeamEntity> Crew => _passengers;
+
+    public void ShowCrew(IReadOnlyList<TeamEntity> crew)
+    {
+        _passengers.Clear();
+        foreach (var man in crew)
+            if (man != null)
+                _passengers.Add(man);
+    }
+
+    /// <summary>Rounds fired since it was built, so a client plays the belt for each (GunPose).</summary>
+    private int _roundsFired;
+    /// <summary>Client: the pose the server last sent; null until the first.</summary>
+    private Vector3? _wantedPose;
+    /// <summary>Client: how fast the gun eases onto the pose, which comes in steps (BuildSite's sync interval).</summary>
+    private const float POSE_STIFFNESS = 20f;
+
+    public Vector3 GunPose
+    {
+        get => new(_gun?.Rotation.Y ?? 0f, _pitch, _roundsFired);
+        set
+        {
+            if (_wantedPose is not { } last)
+            {
+                // First seen: it stands as it is, no swing and no rounds to catch up on.
+                PointGun(value.X, value.Y);
+                _roundsFired = (int)value.Z;
+            }
+            else if (value.Z > last.Z)
+            {
+                _roundsFired = (int)value.Z;
+                Replay(_feed, FEED_ANIMATION);
+                Replay(_ejector, EJECT_ANIMATION);
+            }
+            _wantedPose = value;
+        }
+    }
+
+    private void ShowGun(double delta)
+    {
+        if (_wantedPose is not { } pose || _gun == null)
+            return;
+        float weight = 1f - Mathf.Exp(-POSE_STIFFNESS * (float)delta);
+        PointGun(Mathf.LerpAngle(_gun.Rotation.Y, pose.X, weight), Mathf.Lerp(_pitch, pose.Y, weight));
+    }
+
+    private void PointGun(float yaw, float pitch)
+    {
+        _pitch = pitch;
+        if (_gun != null)
+            _gun.Rotation = new Vector3(0f, yaw, 0f);
+        if (_elevation != null)
+            _elevation.Rotation = new Vector3(pitch, 0f, 0f);
     }
 
     public void AddProgress(float amount)
@@ -491,6 +555,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             Damage = DAMAGE
         });
 
+        _roundsFired++;
         Replay(_feed, FEED_ANIMATION);
         Replay(_ejector, EJECT_ANIMATION);
     }

@@ -29,7 +29,7 @@ public partial class BattleNetwork : Node
 {
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
 	private const int MAP_SIZE = 100;
-	private const string SYNCHRONIZER = "ServerSynchronizer";
+	public const string SYNCHRONIZER = "ServerSynchronizer";
 	// Building the level blocks a client's main thread for ~10s, and ENet drops a peer that hasn't
 	// acknowledged for 5s by default - so until the level is up both sides wait longer for each
 	// other. Then back to ENet's defaults, so a server that dies mid-battle is noticed quickly.
@@ -314,7 +314,7 @@ public partial class BattleNetwork : Node
 	/// Server: a unit is being spawned (Plains' spawn function, before it enters the tree). It is
 	/// replicated to nobody yet: Spotting shows it to the players whose team sees it (ShowUnits).
 	/// </summary>
-	public void OnServerUnitCreated(TeamEntity unit)
+	public void OnServerUnitCreated(Node unit)
 	{
 		var sync = unit.GetNodeOrNull<MultiplayerSynchronizer>(SYNCHRONIZER);
 		if (sync == null)
@@ -326,9 +326,10 @@ public partial class BattleNetwork : Node
 	/// <summary>
 	/// Server: puts exactly the units <paramref name="shown"/> accepts on a player's machine. The
 	/// spawner follows the synchronizer's visibility, so a unit that goes out of sight is despawned
-	/// there and spawned again when seen - a player never holds what their team doesn't see.
+	/// there and spawned again when seen - a player never holds what their team doesn't see. Units and
+	/// build sites alike.
 	/// </summary>
-	public void ShowUnits(long peer, IEnumerable<TeamEntity> units, Func<TeamEntity, bool> shown)
+	public void ShowUnits<T>(long peer, IEnumerable<T> units, Func<T, bool> shown) where T : Node
 	{
 		foreach (var unit in units)
 		{

@@ -41,8 +41,23 @@ public partial class Crate : TeamEntity, IPassengers
     /// </summary>
     public bool HoldsSeveral => Content is CrateContent.SANDBAGS or CrateContent.TRENCH;
 
-    /// <summary>The soldier pulling the crate, or null when it lies on its own.</summary>
-    public TeamEntity Dragger => _owner;
+    /// <summary>
+    /// The soldier pulling the crate, or null when it lies on its own. On a network client also null
+    /// when he isn't on this machine (out of our sight).
+    /// </summary>
+    public TeamEntity Dragger => _owner ?? (_draggerName.Length > 0
+        ? GetParent()?.GetNodeOrNull<TeamEntity>(_draggerName) : null);
+
+    /// <summary>Client: the name the server sent (NetDragger). Always empty where the crate is simulated.</summary>
+    private string _draggerName = string.Empty;
+
+    /// <summary>Name of the soldier pulling it, empty for nobody. Synced (ServerSynchronizer).</summary>
+    [Export]
+    public string NetDragger
+    {
+        get => _owner != null && IsInstanceValid(_owner) ? _owner.Name.ToString() : _draggerName;
+        set => _draggerName = value ?? string.Empty;
+    }
 
     /// <summary>
     /// Where the player has planned to build this crate's content. Planning it again replaces the
@@ -263,6 +278,19 @@ public partial class Crate : TeamEntity, IPassengers
         };
     }
 
+    /// <summary>Node name of every structure under its site: the same on each peer, so orders find it by path.</summary>
+    public const string STRUCTURE_NAME = "Structure";
+
+    /// <summary>A new structure of this content, not in the tree yet; null if there is no scene behind it.</summary>
+    public static Node3D CreateStructure(CrateContent content)
+    {
+        var path = ContentScenePath(content);
+        var structure = path == null ? null : GD.Load<PackedScene>(path)?.Instantiate<Node3D>();
+        if (structure != null)
+            structure.Name = STRUCTURE_NAME;
+        return structure;
+    }
+
     /// <summary>
     /// Unpacks the crate into <paramref name="site"/>: the structure it carries goes in as the
     /// site's child, so it stands exactly where and how the player placed it, at zero build
@@ -272,11 +300,10 @@ public partial class Crate : TeamEntity, IPassengers
     /// </summary>
     public Node3D BuildContent(Node3D site)
     {
-        var scene = GD.Load<PackedScene>(ContentScenePath(Content));
-        if (scene == null)
+        var structure = CreateStructure(Content);
+        if (structure == null)
             return null;
 
-        var structure = scene.Instantiate<Node3D>();
         site.AddChild(structure);
 
         if (HoldsSeveral && --Charges > 0)

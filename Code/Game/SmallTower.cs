@@ -14,7 +14,7 @@ namespace tacticals.Code.Game;
 /// shoots only through the slits, and only a bullet that gets through one can reach him. The tower
 /// itself is never a target and does not wear down.
 /// </summary>
-public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
+public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout, IGarrison
 {
     public const string SCENE_PATH = "res://Scenes/Structures/SmallTower.tscn";
     private const string IN_PROGRESS_SCENE_PATH = "res://Scenes/Structures/SmallTower_InProgress.tscn";
@@ -158,6 +158,15 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
         if (!_opened)
             OpenForGarrison();
 
+        // Network client: the server runs the garrison, ShowCrew keeps us up to date.
+        if (!IsSimulated)
+        {
+            ShowHatch();
+            if (Occupant != null)
+                ReportDebug();
+            return;
+        }
+
         DropFallen();
 
         // The tower never moves, so the only thing it is ever ordered to do is let people out.
@@ -173,6 +182,28 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
 
         ReportDebug();
         HandleCombat(delta);
+    }
+
+    public IReadOnlyList<TeamEntity> Crew => _passengers;
+
+    public void ShowCrew(IReadOnlyList<TeamEntity> crew)
+    {
+        _passengers.Clear();
+        foreach (var man in crew)
+            if (man != null)
+                _passengers.Add(man);
+    }
+
+    /// <summary>Client: whether it was manned last frame; null until it has been looked at once.</summary>
+    private bool? _shownManned;
+
+    /// <summary>Client: the hatch swings as someone gets in or out. By team, for an enemy inside isn't on this machine.</summary>
+    private void ShowHatch()
+    {
+        bool manned = _teamMembership != TeamMembership.NEUTRAL;
+        if (_shownManned.HasValue && _shownManned != manned)
+            PlayHatch();
+        _shownManned = manned;
     }
 
     /// <summary>
