@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Godot;
+using tacticals.Code.Maps;
 
 namespace tacticals.Code.Game;
 
@@ -326,9 +327,10 @@ public partial class ProjectileManager : Node3D
 
             var hit = space.IntersectRay(q);
 
-            // What lets this round through (TeamEntity.LetsThrough: a heli's hull) doesn't stop it:
-            // it flies on, and keeps ignoring that collider, to whatever is behind.
-            for (int pass = 0; pass < 4 && hit.Count > 0 && p.BlastRadius <= 0f && FliesThrough(p, hit, out var through); pass++)
+            // What lets this round through (TeamEntity.LetsThrough: a heli's hull; a tree's crown for
+            // an explosive) doesn't stop it: it flies on, and keeps ignoring that collider, to
+            // whatever is behind.
+            for (int pass = 0; pass < 4 && hit.Count > 0 && FliesThrough(p, hit, out var through); pass++)
             {
                 // Its own copy: the shooter may share one list among all its rounds.
                 p.ExtraExclude = p.ExtraExclude != null
@@ -463,6 +465,16 @@ public partial class ProjectileManager : Node3D
         if (!hit.TryGetValue("collider", out var cv) || cv.AsGodotObject() is not Node part)
             return false;
 
+        // A shell or grenade goes through the leaves and bursts on the trunk or the ground below,
+        // not up in the treetops where it would hurt nobody. Bullets stop in the crown.
+        if (p.BlastRadius > 0f)
+        {
+            if (!ForestTree.IsCrown(part))
+                return false;
+            rid = (Rid)hit["rid"];
+            return true;
+        }
+
         for (Node t = part; t != null; t = t.GetParent())
         {
             if (t is not TeamEntity entity)
@@ -537,6 +549,9 @@ public partial class ProjectileManager : Node3D
                     target.TakeHit(dmg, p.Shooter, center, blast: true);
             }
         }
+
+        // Trees close enough fall away from it.
+        Forest.Current?.Blast(center, p.Damage, p.BlastRadius);
 
         // On the network server Play3D sends the one-shot on to the players.
         if (!string.IsNullOrEmpty(p.ImpactSound))

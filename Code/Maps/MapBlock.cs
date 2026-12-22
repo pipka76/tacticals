@@ -13,8 +13,6 @@ public class MapBlock
         TREEC4,
         TREEC5,
         TREEC6,
-        TREEB1,
-        TREEB2,
         GROUND
     }
 

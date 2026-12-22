@@ -427,6 +427,9 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     public virtual float BlastSize => 0.5f;
 
+    /// <summary>How wide others steer round it, from its middle (UnitSteeringSource).</summary>
+    public virtual float SteeringRadius => 0.5f;
+
     /// <summary>
     /// Whether a bullet of this punch that hits <paramref name="part"/> (the collider the ray met)
     /// flies on through it without a verdict, to whatever is behind - a heli's hull, so the round

@@ -22,10 +22,15 @@ namespace tacticals.Code.Maps
         /// <summary>
         /// Ground movement-speed multipliers for difficult terrain. 1.0 = unimpeded.
         /// These affect speed ONLY - they never enter flow-field path cost, so units slow down
-        /// crossing forest but are not rerouted around it. The player picks the route.
+        /// crossing a river but are not rerouted around it. The player picks the route.
+        /// Forest doesn't slow anyone (tanks snap the trees in their way, Forest.Crush).
         /// </summary>
         public const float MOVE_FACTOR_MIN = 0.25f;    // hard floor, however much terrain stacks up
-        public const float MOVE_FACTOR_FOREST = 0.5f;  // cell containing a tree
         public const float MOVE_FACTOR_RIVER = 0.4f;   // river block
+
+        /// <summary>Share of the forest heatmap's tree spots (one per BLOCK_SIZE / BIOMEHEATMAPSCALE) that get a tree.</summary>
+        public const float FOREST_DENSITY = 0.5f;
+        /// <summary>How far, at most, a tree stands off its spot on either axis (world units).</summary>
+        public const float FOREST_JITTER = 2.5f;
     }
 }

@@ -58,7 +58,7 @@ public static class Sight
     /// in <paramref name="exclude"/> is looked through.
     /// </summary>
     /// <summary>
-    /// Whether nothing of the environment (terrain, trees, buildings - layer 1) stands between
+    /// Whether nothing of the environment (terrain, buildings - layer 1; trees - layer 4) stands between
     /// <paramref name="eye"/> and <paramref name="point"/>: a look at a spot rather than at a unit.
     /// </summary>
     public static bool CanSeePoint(Node3D from, Vector3 eye, Vector3 point, Godot.Collections.Array<Rid> exclude)
@@ -67,7 +67,7 @@ public static class Sight
         {
             From = eye,
             To = point,
-            CollisionMask = 0b1,
+            CollisionMask = 0b1001,
             Exclude = exclude
         };
         return from.GetWorld3D().DirectSpaceState.IntersectRay(ray).Count == 0;

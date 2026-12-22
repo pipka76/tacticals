@@ -310,12 +310,12 @@ public partial class Soldier : MovableTeamEntity
 		{
 			// NOTE: the Degenerate early-out skips HandleLookout/CheckForEnemies below. That is
 			// pre-existing behaviour, preserved here deliberately - changing it is a separate call.
-			var step = StepTowards(moveTo.Value, delta, MOVE_SPEED, out _, out _);
+			var step = StepTowards(moveTo.Value, delta, MOVE_SPEED, out var steer, out _);
 			if (step == StepResult.Degenerate)
 				return;
 
 			if (step == StepResult.Moved)
-				RotateTowards(moveTo.Value);
+				RotateTowards(GlobalPosition + steer);
 
 			//Mute();
 		}
@@ -452,7 +452,7 @@ public partial class Soldier : MovableTeamEntity
 			Shooter = this,
 			Pos = weapPos,
 			Vel = fireDirection,
-			Mask = 0b111,
+			Mask = 0b1111,
 			ShooterRid = GetRid(),
 			Life = 1,
 			Damage = RIFLE_DAMAGE
@@ -475,7 +475,7 @@ public partial class Soldier : MovableTeamEntity
 			Shooter = this,
 			Pos = weapPos,
 			Vel = vel,
-			Mask = 0b111,
+			Mask = 0b1111,
 			ShooterRid = GetRid(),
 			Life = GRENADE_FUSE,
 			Damage = GRENADE_DAMAGE,
@@ -670,9 +670,9 @@ public partial class Soldier : MovableTeamEntity
 		var site = target is Crate ? null : BuildSite.FindFrom(target);
 		var goal = site?.WorkSpotFor(here) ?? there;
 		var goalFlat = new Vector3(goal.X, 0, goal.Y);
-		var step = StepTowards(goalFlat, delta, MOVE_SPEED, out _, out _);
+		var step = StepTowards(goalFlat, delta, MOVE_SPEED, out var steer, out _);
 		if (step == StepResult.Moved)
-			RotateTowards(goalFlat);
+			RotateTowards(GlobalPosition + steer);
 	}
 
 	/// <summary>Coming down under a parachute: orders wait in his queue until he lands.</summary>
@@ -1008,15 +1008,16 @@ public partial class Soldier : MovableTeamEntity
 		var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
 		if ((MoveToCoordinates - globalPositionFlat).Length() > 1f)
 		{
-			var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED, out _, out _);
+			var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED, out var steer, out _);
 			if (step == StepResult.Degenerate)
 				return;
 
-			// Face the leg we are walking, every frame, the same way patrol does. Rotating only
-			// when the order is issued leaves the soldier strafing every waypoint after the first,
-			// since TransitionToNextState swaps the target without touching rotation.
+			// Face the way we are walking (round a tree too), every frame, the same way patrol
+			// does. Rotating only when the order is issued leaves the soldier strafing every
+			// waypoint after the first, since TransitionToNextState swaps the target without
+			// touching rotation.
 			if (step == StepResult.Moved)
-				RotateTowards(MoveToCoordinates);
+				RotateTowards(GlobalPosition + steer);
 
 			Mute();
 

@@ -106,7 +106,7 @@ public partial class GameDebug : Node
 		int rays = Math.Max(SIGHT_MIN_RAYS, Mathf.CeilToInt(angle / SIGHT_RAY_STEP)) + 1;
 		float half = Mathf.DegToRad(angle / 2f);
 		var edge = new Vector3[rays];
-		var query = new PhysicsRayQueryParameters3D { From = eye, CollisionMask = 1 };
+		var query = new PhysicsRayQueryParameters3D { From = eye, CollisionMask = 0b1001 };
 		if (exclude != null)
 			query.Exclude = exclude;
 

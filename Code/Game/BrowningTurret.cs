@@ -480,7 +480,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             Shooter = gunner,
             Pos = muzzle,
             Vel = dir * Soldier.BULLET_SPEED,
-            Mask = 0b111,
+            Mask = 0b1111,
             ShooterRid = gunner.GetRid(),
             Life = 1,
             Damage = DAMAGE

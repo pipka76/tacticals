@@ -233,6 +233,8 @@ public partial class Heli : MovableTeamEntity, IPassengers
     protected override int PierceAt => PIERCE;
 
     public override float BlastSize => 3f;
+    /// <summary>Landed, units keep clear of its body (the rotor turns above head height).</summary>
+    public override float SteeringRadius => 2.5f;
 
     /// <summary>The hull only: what is inside (crew, engine) is what such a round is judged by.</summary>
     public override bool LetsThrough(int punch, Node part) =>

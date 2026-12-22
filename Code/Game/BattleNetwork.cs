@@ -348,6 +348,20 @@ public partial class BattleNetwork : Node
 			count++;
 		}
 		GD.Print($"BattleNetwork: peer {peer} has the level, sending {count} units");
+
+		// Trees felled before this player's level was built go down at once.
+		var felled = Forest.Current?.Felled;
+		if (felled != null && felled.Count > 0)
+			RpcId(peer, nameof(TreesFelled), felled.Select(f => f.Id).ToArray(), felled.Select(f => f.Direction).ToArray(), true);
+	}
+
+	/// <summary>Server: trees felled (Forest.Fell), sent to every player whose level is built. Does nothing offline.</summary>
+	public void SendTreesFelled(int[] ids, Vector3[] directions)
+	{
+		if (Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer || !Multiplayer.IsServer())
+			return;
+		foreach (var (peer, _) in ReadyPlayers())
+			RpcId(peer, nameof(TreesFelled), ids, directions, false);
 	}
 
 	/// <summary>Server: every player whose level is built, with the team they command.</summary>
@@ -383,6 +397,12 @@ public partial class BattleNetwork : Node
 		_bases.Clear();
 		GD.Print($"BattleNetwork: map received ({packedMap.Length / 1024} KiB packed)");
 		MapReceived?.Invoke(_map);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.Authority)]
+	private void TreesFelled(int[] ids, Vector3[] directions, bool instant)
+	{
+		Forest.Current?.ApplyFelled(ids, directions, instant);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority)]

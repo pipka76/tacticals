@@ -270,7 +270,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             Shooter = this,
             Pos = muzzle,
             Vel = Projectile.Lob(muzzle, landing, SHELL_SPEED),
-            Mask = 0b111,
+            Mask = 0b1111,
             ShooterRid = GetRid(),
             ExtraExclude = _ownTerrainColliders,
             Life = SHELL_FUSE,
@@ -392,6 +392,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     protected override int BreakAt => HEAVY_BREAK;
 
     public override float BlastSize => 2f;
+    protected override SteeringProfile Steering => SteeringProfile.Gun;
 
     protected override void HitTaken(int pDamage, TeamEntity pShooter, Vector3 hitPos)
     {

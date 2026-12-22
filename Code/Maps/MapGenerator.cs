@@ -139,21 +139,7 @@ public class MapGenerator
                         break;
                 }
 
-                if (block.BiomeInfo == null)
-                    continue;
-
-                foreach (var bd in block.BiomeInfo)
-                {
-                    if (bd.Type == BiomeDataType.GROUND)
-                        continue;
-
-                    // Slow the cell the tree PHYSICALLY occupies, derived from its world position.
-                    // Do not attribute this to block (i,j): GenerateForest offsets LocalCoord by
-                    // -BLOCK_SIZE/2, so a tree recorded here actually stands in the previous block.
-                    // Rendering uses this same world position, so the cell is the one the player sees.
-                    var world = block.GlobalPosition + bd.LocalCoord;
-                    mgr.SetMoveFactor(mgr.WorldToCell(new Vector2(world.X, world.Z)), MapConstants.MOVE_FACTOR_FOREST);
-                }
+                // Trees no longer slow anyone down: tanks drive through them (Forest.Crush).
             }
         }
     }
@@ -301,8 +287,6 @@ public class MapGenerator
         const float threshold = 10f;
         int width = forestMap.GetWidth();
         int height = forestMap.GetHeight();
-        Color treeMin = new Color("002030ff");
-        Color treeMax = new Color("f8ff00ff");
         Color treeMid = new Color("60ff00ff");
 
         for (int y = 0; y < height; y++)
@@ -320,55 +304,32 @@ public class MapGenerator
                 if (mm[(int)mapX][(int)mapY].BiomeInfo == null)
                     mm[(int)mapX][(int)mapY].BiomeInfo = new List<MapBlock.BiomeData>();
 
-                if (ColorInRange(color, treeMid, 0.4f))
+                if (ColorInRange(color, treeMid, 0.4f) && Random.Shared.NextSingle() < MapConstants.FOREST_DENSITY)
                 {
-                    float treeShiftX = (float)Random.Shared.Next(-250, 250) / (1000 * MapConstants.BIOMEHEATMAPSCALE);
-                    float treeShiftY = (float)Random.Shared.Next(-250, 250) / (1000 * MapConstants.BIOMEHEATMAPSCALE);
+                    // Off the heatmap's grid by up to FOREST_JITTER, so the forest doesn't stand in rows.
+                    float treeShiftX = (Random.Shared.NextSingle() * 2f - 1f) * MapConstants.FOREST_JITTER;
+                    float treeShiftY = (Random.Shared.NextSingle() * 2f - 1f) * MapConstants.FOREST_JITTER;
                     var bd = new MapBlock.BiomeData();
                     bd.LocalCoord = new Vector3(MapConstants.BLOCK_SIZE*(mapX % 1) - MapConstants.BLOCK_SIZE/2 + treeShiftX, 0, MapConstants.BLOCK_SIZE*(mapY % 1) - MapConstants.BLOCK_SIZE/2 + treeShiftY);
-
-                    if (ColorInRange(color, treeMin, 0f))
-                    {
-                        string treeType = "broadleaved";
-                        bd.Type = Enum.Parse<BiomeDataType>(ChooseTree(treeType));
-                    }
-                    else
-                    {
-                        string treeType = "conifer";
-                        bd.Type = Enum.Parse<BiomeDataType>(ChooseTree(treeType));
-                    }
+                    bd.Type = ChooseTree();
 
                     mm[(int)mapX][(int)mapY].BiomeInfo.Add(bd);
                 }
             }
         }
     }
-    private string ChooseTree(string treeType)
+    private static BiomeDataType ChooseTree()
     {
+        // The six conifers, C6 a little rarer.
         int r = Random.Shared.Next(0, 120);
-        switch (treeType)
-        {
-            case "conifer":
-                if (r <= 20)
-                    return "TREEC1";
-                else if (r > 20 && r <= 40)
-                    return "TREEC2";
-                else if (r > 40 && r <= 60)
-                    return "TREEC3";
-                else if (r > 60 && r <= 80)
-                    return "TREEC4";
-                else if (r > 80 && r <= 100)
-                    return "TREEC5";
-                else
-                    return "TREEC6";
-            case "broadleaved":
-                if (r <= 60)
-                    return "TREEB1";
-                else
-                    return "TREEB2";
-            default: return "TREEC1";
-        }
+        if (r <= 20) return BiomeDataType.TREEC1;
+        if (r <= 40) return BiomeDataType.TREEC2;
+        if (r <= 60) return BiomeDataType.TREEC3;
+        if (r <= 80) return BiomeDataType.TREEC4;
+        if (r <= 100) return BiomeDataType.TREEC5;
+        return BiomeDataType.TREEC6;
     }
+
     private bool ColorInRange(Color color, Color Mid, float colorRange)
     {
         return (Math.Abs(color.R - Mid.R) + Math.Abs(color.G - Mid.G) + Math.Abs(color.B - Mid.B)) < colorRange;

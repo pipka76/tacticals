@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 using System;
 using tacticals.Code.Maps;
@@ -131,6 +132,11 @@ public static class Minimap
             }
         }
 
+        // Only part of the forest's spots hold a tree (MapConstants.FOREST_DENSITY), each shifted a
+        // little, so the trees alone leave the forest full of holes. Closing the mask - grown by a
+        // sub-cell, then shrunk back - fills the gaps between them and keeps the forest's outline.
+        forest = Morph(Morph(forest, grow: true), grow: false);
+        FillSmallHoles(forest, MaxHole);
         // Blurred masks, sampled bilinearly and thresholded, give rounded shapes instead of squares.
         forest = BoxBlur(forest);
         river = BoxBlur(river);
@@ -254,6 +260,81 @@ public static class Minimap
         float top = Mathf.Lerp(grid[x0, y0], grid[x1, y0], fx);
         float bottom = Mathf.Lerp(grid[x0, y1], grid[x1, y1], fx);
         return Mathf.Lerp(top, bottom, fy);
+    }
+
+    /// <summary>Largest empty patch inside a forest (in sub-cells) that is filled in rather than drawn as a clearing.</summary>
+    private const int MaxHole = 6;
+
+    /// <summary>
+    /// Fills every empty patch of at most <paramref name="maxSize"/> cells that the mask encloses
+    /// (touching neither the grid's edge nor more open ground).
+    /// </summary>
+    private static void FillSmallHoles(float[,] grid, int maxSize)
+    {
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        var seen = new bool[w, h];
+        var patch = new List<Vector2I>();
+        var stack = new Stack<Vector2I>();
+        for (int x = 0; x < w; x++)
+        for (int y = 0; y < h; y++)
+        {
+            if (seen[x, y] || grid[x, y] >= 0.5f)
+                continue;
+
+            patch.Clear();
+            bool open = false;
+            seen[x, y] = true;
+            stack.Push(new Vector2I(x, y));
+            while (stack.Count > 0)
+            {
+                var c = stack.Pop();
+                if (patch.Count <= maxSize)
+                    patch.Add(c);
+                else
+                    open = true;
+                foreach (var d in new[] { Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down })
+                {
+                    var n = c + d;
+                    if (n.X < 0 || n.Y < 0 || n.X >= w || n.Y >= h)
+                    {
+                        open = true;
+                        continue;
+                    }
+                    if (seen[n.X, n.Y] || grid[n.X, n.Y] >= 0.5f)
+                        continue;
+                    seen[n.X, n.Y] = true;
+                    stack.Push(n);
+                }
+            }
+
+            if (!open && patch.Count <= maxSize)
+                foreach (var c in patch)
+                    grid[c.X, c.Y] = 1f;
+        }
+    }
+
+    /// <summary>3×3 max (<paramref name="grow"/>) or min of each cell; off the grid counts as nothing.</summary>
+    private static float[,] Morph(float[,] grid, bool grow)
+    {
+        int w = grid.GetLength(0), h = grid.GetLength(1);
+        var result = new float[w, h];
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                float v = grow ? 0f : 1f;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                        continue;
+                    v = grow ? Math.Max(v, grid[nx, ny]) : Math.Min(v, grid[nx, ny]);
+                }
+                result[x, y] = v;
+            }
+        }
+        return result;
     }
 
     /// <summary>3×3 box blur.</summary>

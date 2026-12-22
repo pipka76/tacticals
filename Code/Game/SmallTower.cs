@@ -432,7 +432,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
             Shooter = shooter,
             Pos = muzzle,
             Vel = dir * Soldier.BULLET_SPEED,
-            Mask = 0b111,
+            Mask = 0b1111,
             ShooterRid = shooter.GetRid(),
             Life = 1,
             Damage = 10

@@ -7,8 +7,6 @@ using tacticals.Code.Game;
 
 public partial class MovableTeamEntity : TeamEntity
 {
-    private const float NEIGHBOR_RADIUS = 2f;      // meters-ish; tune
-    protected const float SEPARATION_WEIGHT = 2.0f;     // tune
     protected const float ARRIVE_SLOW_RADIUS = 2.0f;    // start slowing down near slot
     protected const float MIN_SPEED_FACTOR = 0.25f;     // never fully stop while moving
     protected Vector2 _moveToCoords;
@@ -133,40 +131,6 @@ public partial class MovableTeamEntity : TeamEntity
             debug.RegisterPatrolPath(patrol);
     }
 
-    protected Vector3 ComputeSeparation(Vector3 myPosFlat, string group)
-    {
-        // With <= 20 soldiers, a simple O(n) scan is fine.
-        Vector3 sep = Vector3.Zero;
-        foreach (var node in GetTree().GetNodesInGroup(group))
-        {
-            if (node is not MovableTeamEntity other || other == this)
-                continue;
-            // Optional: only separate from units on the move
-            if (!other.IsInState(TeamEntityStates.ONTHEWAY))
-                continue;
-
-            var oPos = other.GlobalPosition;
-            var oFlat = new Vector3(oPos.X, 0, oPos.Z);
-            var delta = myPosFlat - oFlat;
-            float d2 = delta.LengthSquared();
-            if (d2 < 0.000001f)
-                continue;
-            if (d2 > NEIGHBOR_RADIUS * NEIGHBOR_RADIUS)
-                continue;
-
-            // Inverse-square push: stronger when very close, weaker farther away
-            sep += delta / d2;
-        }
-
-        sep.Y = 0;
-
-        // Clamp before returning. Unbounded, the inverse-square term dwarfs the unit-length
-        // navigation direction at close range - two units 0.2 apart produce a push 10x stronger -
-        // so in a crowd steering would be entirely separation and navigation would be ignored.
-        // That only shows up at chokepoints, which is exactly where navigation has to win.
-        return sep.LimitLength(1f);
-    }
-
     /// <summary>Outcome of a single StepTowards call. Callers treat the two failures differently.</summary>
     protected enum StepResult
     {
@@ -176,14 +140,14 @@ public partial class MovableTeamEntity : TeamEntity
         /// <summary>No terrain underneath the unit. Nothing moved, but the caller carries on.</summary>
         NoGround,
 
-        /// <summary>Steering collapsed (target reached / separation cancelled out). Caller bails out entirely.</summary>
+        /// <summary>Standing on the target already. Caller bails out entirely.</summary>
         Degenerate
     }
 
     /// <summary>
-    /// Shared ground steering for one frame: heads towards <paramref name="targetFlat"/>, blends in
-    /// crowd separation, eases off on arrival, applies the terrain speed penalty and writes the
-    /// position back down onto the terrain.
+    /// Shared ground steering for one frame: heads towards <paramref name="targetFlat"/>, bent round
+    /// trees, closed cells and other units (ContextSteering), eases off on arrival, applies the
+    /// terrain speed penalty and writes the position back down onto the terrain.
     /// The arrival test, state transitions, sound and rotation stay with the caller; they differ per unit.
     /// </summary>
     protected StepResult StepTowards(
@@ -191,8 +155,7 @@ public partial class MovableTeamEntity : TeamEntity
         double delta,
         float moveSpeed,
         out Vector3 steer,
-        out Vector3 groundNormal,
-        string separationGroup = EntityGroup.GROUND_UNIT)
+        out Vector3 groundNormal)
     {
         steer = Vector3.Zero;
         groundNormal = Vector3.Up;
@@ -209,13 +172,12 @@ public partial class MovableTeamEntity : TeamEntity
         float dist = toTarget.Length();
         var desired = dist > 0.0001f ? (toTarget / dist) : Vector3.Zero;
 
-        // Local steering to keep a loose crowd spacing
-        var separation = ComputeSeparation(globalPositionFlat, separationGroup);
-        steer = desired + separation * SEPARATION_WEIGHT;
-        steer.Y = 0;
-        if (steer.LengthSquared() < 0.000001f)
+        if (desired == Vector3.Zero)
             return StepResult.Degenerate;
-        steer = steer.Normalized();
+
+        // Bent round what stands in the way: trees, closed cells, other units (ContextSteering).
+        var query = new SteeringQuery(globalPositionFlat, targetFlat, Steering, Domain, this, moveSpeed);
+        steer = _steering.Choose(query, desired, (float)delta, out float danger);
 
         // Arrival: slow down near target to avoid jitter/pile-ups
         float speedFactor = 1.0f;
@@ -223,6 +185,10 @@ public partial class MovableTeamEntity : TeamEntity
         {
             speedFactor = Mathf.Clamp(dist / ARRIVE_SLOW_RADIUS, MIN_SPEED_FACTOR, 1.0f);
         }
+        // Squeezing past something close: ease off, and all but stop where every way is blocked
+        // (a press of men coming the other way) - wait for a gap rather than push through.
+        danger = Mathf.Clamp(danger, 0f, 1f);
+        speedFactor *= 1f - 0.9f * danger * danger;
 
         var move = GlobalPosition + steer * (float)delta * (moveSpeed * speedFactor * TerrainSpeedFactor());
         move = ClampMoveToPassable(GlobalPosition, move);
@@ -231,6 +197,16 @@ public partial class MovableTeamEntity : TeamEntity
 
         return StepResult.Moved;
     }
+
+    private readonly ContextSteering _steering = new();
+
+    /// <summary>How this unit type steers round obstacles (ContextSteering): body, look-ahead, what it minds.</summary>
+    protected virtual SteeringProfile Steering => SteeringProfile.Infantry;
+
+    public override float SteeringRadius => Steering.BodyRadius;
+
+    /// <summary>The direction the unit last moved in (flat, unit length), zero before it has.</summary>
+    protected Vector3 SteeringHeading => _steering.Heading;
 
     /// <summary>Which passability layer this unit is bound by.</summary>
     protected virtual MovementDomain Domain => MovementDomain.Ground;

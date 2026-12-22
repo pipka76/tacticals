@@ -1,12 +1,18 @@
 using System.Collections.Generic;
 using System;
 using Godot;
+using tacticals.Code.Maps;
 
 namespace tacticals.Code.Game;
 
 public partial class Tank : MovableTeamEntity, IPassengers
 {
     private const float MOVE_SPEED = 5f;
+    /// <summary>Reach of each of the two hull circles that snap trees (CrushTrees): the hull is 3.2 m wide, 4.9 long.</summary>
+    private const float CRUSH_RADIUS = 1.8f;
+    /// <summary>How far ahead of the middle the nose circle sits.</summary>
+    private const float CRUSH_NOSE = 1.6f;
+    private Vector3 _lastCrushPos;
 
     /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
     public override void AddCommands(HashSet<CommandMode> into)
@@ -319,8 +325,30 @@ public partial class Tank : MovableTeamEntity, IPassengers
             _attackT -= delta;
 
         HandleState(delta);
+        CrushTrees();
         // After the move, so the man in the hatch rides with the tank this very frame.
         PlaceCrew();
+    }
+
+    /// <summary>
+    /// Server/offline: the tank drives straight through a forest, snapping every tree its hull
+    /// meets (Forest.Crush) - a circle round the middle and one round the nose - so they fall the
+    /// way it is going.
+    /// </summary>
+    private void CrushTrees()
+    {
+        var forest = Forest.Current;
+        var moved = GlobalPosition - _lastCrushPos;
+        moved.Y = 0f;
+        if (forest == null || moved.LengthSquared() < 0.0004f)
+            return;
+        _lastCrushPos = GlobalPosition;
+
+        var nose = -GlobalBasis.Z;
+        nose.Y = 0f;
+        nose = nose.Normalized();
+        forest.Crush(GlobalPosition, CRUSH_RADIUS, moved);
+        forest.Crush(GlobalPosition + nose * CRUSH_NOSE, CRUSH_RADIUS, moved);
     }
 
     private void HandleState(double delta)
@@ -446,7 +474,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
             Shooter = this,
             Pos = muzzle,
             Vel = Projectile.Lob(muzzle, landing, SHELL_SPEED),
-            Mask = 0b111,
+            Mask = 0b1111,
             ShooterRid = GetRid(),
             Life = SHELL_FUSE,
             Damage = SHELL_DAMAGE,
@@ -669,6 +697,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     protected override int BreakAt => HEAVY_BREAK;
 
     public override float BlastSize => 2.5f;
+    protected override SteeringProfile Steering => SteeringProfile.Tank;
 
     protected override void Break(TeamEntity shooter)
     {

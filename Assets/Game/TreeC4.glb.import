@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dggl8xnmft20l"
-path="res://.godot/imported/TreeC1.fbx-77c11ac42f0912b04e1dd6c1a0fe8c89.scn"
+uid="uid://j6y8wjg1emxl"
+path="res://.godot/imported/TreeC4.glb-07df2424a0f54adaf59a1ea0c6c64e7f.scn"
 
 [deps]
 
-source_file="res://Assets/Game/TreeC1.fbx"
-dest_files=["res://.godot/imported/TreeC1.fbx-77c11ac42f0912b04e1dd6c1a0fe8c89.scn"]
+source_file="res://Assets/Game/TreeC4.glb"
+dest_files=["res://.godot/imported/TreeC4.glb-07df2424a0f54adaf59a1ea0c6c64e7f.scn"]
 
 [params]
 
@@ -21,7 +21,7 @@ array_mesh/deduplicate_surfaces=true
 nodes/apply_root_scale=true
 nodes/root_scale=1.0
 nodes/import_as_skeleton_bones=false
-nodes/use_name_suffixes=true
+nodes/use_name_suffixes=false
 nodes/use_node_type_suffixes=true
 meshes/ensure_tangents=true
 meshes/generate_lods=true
@@ -32,7 +32,7 @@ meshes/force_disable_compression=false
 skins/use_named_skins=true
 animation/import=true
 animation/fps=30
-animation/trimming=true
+animation/trimming=false
 animation/remove_immutable_tracks=true
 animation/import_rest_as_RESET=false
 import_script/path=""
@@ -40,7 +40,6 @@ materials/extract=0
 materials/extract_format=0
 materials/extract_path=""
 _subresources={}
-fbx/importer=0
-fbx/allow_geometry_helper_nodes=false
-fbx/embedded_image_handling=1
-fbx/naming_version=2
+gltf/naming_version=2
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=1

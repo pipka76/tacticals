@@ -504,7 +504,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             Shooter = shooter,
             Pos = muzzle,
             Vel = dir * Soldier.BULLET_SPEED,
-            Mask = 0b111,
+            Mask = 0b1111,
             ShooterRid = shooter.GetRid(),
             Life = 1,
             Damage = RIFLE_DAMAGE

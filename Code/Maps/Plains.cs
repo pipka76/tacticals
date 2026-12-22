@@ -10,7 +10,7 @@ using static MapBlock;
 public partial class Plains : Node3D, IGameMap
 {
 	private PackedScene _playerScene = GD.Load<PackedScene>("res://Scenes/Game/Player.tscn");
-	private PackedScene _teamflag, _tank, _tower, _bunker, _treeB1, _treeB2, _treeC1, _treeC2, _treeC3, _treeC4, _treeC5, _treeC6;
+	private PackedScene _teamflag, _tank, _tower, _bunker, _treeC1, _treeC2, _treeC3, _treeC4, _treeC5, _treeC6;
 	private Mesh _grass3;
 	private Node _entities;
 	private MapBlock[][] _map;
@@ -268,8 +268,6 @@ public partial class Plains : Node3D, IGameMap
         _tank = GD.Load<PackedScene>("res://Scenes/Game/Tank.tscn");
         _tower = GD.Load<PackedScene>("res://Scenes/Structures/Tower.tscn");
         _bunker = GD.Load<PackedScene>("res://Scenes/Structures/Bunker.tscn");
-        _treeB1 = GD.Load<PackedScene>("res://Scenes/Biome/TreeB1.tscn");
-        _treeB2 = GD.Load<PackedScene>("res://Scenes/Biome/TreeB2.tscn");
         _treeC1 = GD.Load<PackedScene>("res://Scenes/Biome/TreeC1.tscn");
         _treeC2 = GD.Load<PackedScene>("res://Scenes/Biome/TreeC2.tscn");
         _treeC3 = GD.Load<PackedScene>("res://Scenes/Biome/TreeC3.tscn");
@@ -399,6 +397,17 @@ public partial class Plains : Node3D, IGameMap
 	    return 0;
     }
 
+    private PackedScene TreeScene(BiomeDataType type) => type switch
+    {
+        BiomeDataType.TREEC1 => _treeC1,
+        BiomeDataType.TREEC2 => _treeC2,
+        BiomeDataType.TREEC3 => _treeC3,
+        BiomeDataType.TREEC4 => _treeC4,
+        BiomeDataType.TREEC5 => _treeC5,
+        BiomeDataType.TREEC6 => _treeC6,
+        _ => null
+    };
+
     private void GenerateSceneObjects(MapBlock[][] map)
 	{
 		// Every block's grass goes into one map-wide MultiMesh - a MultiMesh per block meant
@@ -406,6 +415,10 @@ public partial class Plains : Node3D, IGameMap
 		// The headless game server never draws it - and it is millions of tufts.
 		var grassInstances = DisplayServer.GetName() == "headless" ? null : new List<Transform3D>();
 		BandedMaterials(map);
+
+		// Trees go under the forest, which numbers them in map order - the same on every peer.
+		var forest = new Forest { Name = "Forest" };
+		AddChild(forest);
 
 		for (int i = 0; i < map.Length; i++)
 		{
@@ -465,39 +478,14 @@ public partial class Plains : Node3D, IGameMap
 				{
 					foreach (var bd in map[i][j].BiomeInfo)
 					{
-						Node3D tree = null;
-						switch (bd.Type)
-						{
-							case MapBlock.BiomeDataType.TREEB1:
-								tree = (Node3D)_treeB1.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEB2:
-								tree = (Node3D)_treeB1.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC1:
-								tree = (Node3D)_treeC1.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC2:
-								tree = (Node3D)_treeC2.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC3:
-								tree = (Node3D)_treeC3.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC4:
-								tree = (Node3D)_treeC4.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC5:
-								tree = (Node3D)_treeC5.Instantiate();
-								break;
-							case MapBlock.BiomeDataType.TREEC6:
-								tree = (Node3D)_treeC6.Instantiate();
-								break;
-							default:
-								continue;
-						}
-						
+						var scene = TreeScene(bd.Type);
+						if (scene == null)
+							continue;
+
+						var tree = (ForestTree)scene.Instantiate();
 						tree.Position = map[i][j].GlobalPosition + bd.LocalCoord;
-                        this.AddChild(tree);
+						forest.AddChild(tree);
+						forest.Register(tree);
 					}
 				}
 			}

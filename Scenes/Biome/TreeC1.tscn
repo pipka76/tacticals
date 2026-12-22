@@ -1,7 +1,9 @@
-[gd_scene load_steps=2 format=3 uid="uid://exxw1wqc3evu"]
+[gd_scene load_steps=3 format=3 uid="uid://exxw1wqc3evu"]
 
-[ext_resource type="PackedScene" uid="uid://dggl8xnmft20l" path="res://Assets/Game/TreeC1.fbx" id="1_ci3wi"]
+[ext_resource type="Script" path="res://Code/Maps/ForestTree.cs" id="1_tree"]
+[ext_resource type="PackedScene" uid="uid://c8j7acgsgo68b" path="res://Assets/Game/TreeC1.glb" id="2_model"]
 
 [node name="TreeC1" type="Node3D"]
+script = ExtResource("1_tree")
 
-[node name="TreeC1" parent="." instance=ExtResource("1_ci3wi")]
+[node name="Model" parent="." instance=ExtResource("2_model")]

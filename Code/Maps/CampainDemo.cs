@@ -30,6 +30,12 @@ public partial class CampainDemo :  Node3D, IGameMap
 
         LoadResources();
 
+        // The hand-placed trees, so tanks and blasts can fell them.
+        var forest = new Forest { Name = "Forest" };
+        AddChild(forest);
+        foreach (var tree in GetNode("Trees").FindChildren("*", "", recursive: true, owned: false).OfType<ForestTree>())
+            forest.Register(tree);
+
         // Offline sandbox: a row of targets that never shoot back, for trying weapons out on.
         if (Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
             TargetRange.Build(this);
