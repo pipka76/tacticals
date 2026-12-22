@@ -69,6 +69,10 @@ public partial class Main3d : Node
 			multiplayer.AuthCallback = Callable.From<long, byte[]>((_, _) => { });
 			multiplayer.AuthTimeout = ServerAuth.AUTH_TIMEOUT_SEC;
 			multiplayer.PeerAuthenticating += OnPeerAuthenticating;
+
+			// Saved volumes onto the buses, then the background music (menus and battle alike).
+			GameSettings.Load();
+			AddChild(new MusicPlayer { Name = "Music" });
 		}
 
 		Audio = this.GetNode<AudioManager>("Audio");
