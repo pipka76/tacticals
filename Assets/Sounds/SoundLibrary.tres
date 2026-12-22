@@ -17,6 +17,25 @@
 [ext_resource type="AudioStream" uid="uid://fw1qvp2ssxac" path="res://Assets/Sounds/metal_ricochet_heavy1.mp3" id="14_m0x4b"]
 [ext_resource type="AudioStream" uid="uid://buhgdm8k0ewr2" path="res://Assets/Sounds/Artillery_Fire_02.mp3" id="15_artfire"]
 [ext_resource type="AudioStream" uid="uid://bxupaknp7fno5" path="res://Assets/Sounds/Artillery_Shell_Impact.mp3" id="16_artimpact"]
+[ext_resource type="AudioStream" uid="uid://dehubvcjev5ny" path="res://Assets/Sounds/soldier/fire/WEAPONS_ASSAULT_RIFLE_Shoot_Close_02.mp3" id="sold_fire_0"]
+[ext_resource type="AudioStream" uid="uid://c3jx2rb4rqfnt" path="res://Assets/Sounds/soldier/fire/WEAPONS_ASSAULT_RIFLE_Shoot_Distant_01.mp3" id="sold_fire_1"]
+[ext_resource type="AudioStream" uid="uid://bxyx03qj7v7s2" path="res://Assets/Sounds/soldier/fire/WEAPONS_ASSAULT_RIFLE_Shoot_Distant_02.mp3" id="sold_fire_2"]
+[ext_resource type="AudioStream" uid="uid://bc0upkstk3lt7" path="res://Assets/Sounds/soldier/fire/WEAPONS_RIFLE_Distant_Shot_02.mp3" id="sold_fire_3"]
+[ext_resource type="AudioStream" uid="uid://bqi33f81vootu" path="res://Assets/Sounds/soldier/fire/WEAPONS_RIFLE_Single_Shots_01.mp3" id="sold_fire_4"]
+[ext_resource type="AudioStream" uid="uid://dq43oq0vwackq" path="res://Assets/Sounds/soldier/hurt/male_b_hurt_pain_set_1_02_1247.mp3" id="sold_hurt_0"]
+[ext_resource type="AudioStream" uid="uid://d2lw040mel6a3" path="res://Assets/Sounds/soldier/hurt/male_b_hurt_pain_set_1_03_1248.mp3" id="sold_hurt_1"]
+[ext_resource type="AudioStream" uid="uid://dks6cemyqu838" path="res://Assets/Sounds/soldier/hurt/male_b_hurt_pain_set_1_06_1249.mp3" id="sold_hurt_2"]
+[ext_resource type="AudioStream" uid="uid://qv1nc7fbkw7o" path="res://Assets/Sounds/soldier/voices/radio_indistinguishable_007_39883.mp3" id="sold_voices_0"]
+[ext_resource type="AudioStream" uid="uid://p7ika3a5xqr1" path="res://Assets/Sounds/soldier/voices/radio_indistinguishable_009_39886.mp3" id="sold_voices_1"]
+[ext_resource type="AudioStream" uid="uid://bcj2bgst4v4md" path="res://Assets/Sounds/soldier/voices/radio_indistinguishable_010_39887.mp3" id="sold_voices_2"]
+[ext_resource type="AudioStream" uid="uid://bjkicniqfwbpe" path="res://Assets/Sounds/soldier/walk/boot_single_fake_grass_003_78709.mp3" id="sold_walk_0"]
+[ext_resource type="AudioStream" uid="uid://dad5oaa1wo0pu" path="res://Assets/Sounds/soldier/walk/boot_single_fake_grass_005_78711.mp3" id="sold_walk_1"]
+[ext_resource type="AudioStream" uid="uid://67o046c22e0e" path="res://Assets/Sounds/soldier/walk/single_boot_grass_005_45845.mp3" id="sold_walk_2"]
+[ext_resource type="AudioStream" uid="uid://birxe8ixkssco" path="res://Assets/Sounds/soldier/walk/single_boot_grass_006_45846.mp3" id="sold_walk_3"]
+[ext_resource type="AudioStream" uid="uid://o06uy1cx6c21" path="res://Assets/Sounds/soldier/walk/single_boot_grass_007_45847.mp3" id="sold_walk_4"]
+[ext_resource type="AudioStream" uid="uid://cwwcx76hp2e7x" path="res://Assets/Sounds/soldier/walk/single_fake_grass_001_78707.mp3" id="sold_walk_5"]
+[ext_resource type="AudioStream" uid="uid://deym54s5vf2oy" path="res://Assets/Sounds/soldier/walk/single_fake_grass_002_78708.mp3" id="sold_walk_6"]
+[ext_resource type="AudioStream" uid="uid://dtun3v5l0fcgp" path="res://Assets/Sounds/soldier/walk/single_step_on_dry_crunchy_grass_001_89427.mp3" id="sold_walk_7"]
 
 [sub_resource type="Resource" id="Resource_f6aq7"]
 script = ExtResource("3_jljoi")
@@ -75,8 +94,12 @@ metadata/_custom_type_script = "uid://c1jqklaqamamg"
 
 [sub_resource type="Resource" id="Resource_m0x4b"]
 script = ExtResource("3_jljoi")
-Variations = Array[AudioStream]([ExtResource("8_6yxb5")])
+Variations = Array[AudioStream]([ExtResource("sold_walk_0"), ExtResource("sold_walk_1"), ExtResource("sold_walk_2"), ExtResource("sold_walk_3"), ExtResource("sold_walk_4"), ExtResource("sold_walk_5"), ExtResource("sold_walk_6"), ExtResource("sold_walk_7")])
 VolumeDb = -10.0
+PitchMin = 0.92
+PitchMax = 1.08
+MaxSimultaneous = 8
+MaxDistance = 60.0
 metadata/_custom_type_script = "uid://db1acjl4ofgp1"
 
 [sub_resource type="Resource" id="Resource_dcwsl"]
@@ -98,7 +121,7 @@ metadata/_custom_type_script = "uid://c1jqklaqamamg"
 
 [sub_resource type="Resource" id="Resource_7bo74"]
 script = ExtResource("3_jljoi")
-Variations = Array[AudioStream]([ExtResource("10_wagfg")])
+Variations = Array[AudioStream]([ExtResource("sold_hurt_0"), ExtResource("sold_hurt_1"), ExtResource("sold_hurt_2")])
 metadata/_custom_type_script = "uid://db1acjl4ofgp1"
 
 [sub_resource type="Resource" id="Resource_m6usm"]
@@ -165,7 +188,35 @@ Id = &"artillery_shell_impact"
 Event = SubResource("Resource_artimpact_event")
 metadata/_custom_type_script = "uid://c1jqklaqamamg"
 
+[sub_resource type="Resource" id="Resource_rifle_event"]
+script = ExtResource("3_jljoi")
+Variations = Array[AudioStream]([ExtResource("sold_fire_0"), ExtResource("sold_fire_1"), ExtResource("sold_fire_2"), ExtResource("sold_fire_3"), ExtResource("sold_fire_4")])
+PitchMin = 0.95
+PitchMax = 1.05
+metadata/_custom_type_script = "uid://db1acjl4ofgp1"
+
+[sub_resource type="Resource" id="Resource_rifle"]
+script = ExtResource("1_1gbm7")
+Id = &"rifle_shot"
+Event = SubResource("Resource_rifle_event")
+metadata/_custom_type_script = "uid://c1jqklaqamamg"
+
+[sub_resource type="Resource" id="Resource_radio_event"]
+script = ExtResource("3_jljoi")
+Variations = Array[AudioStream]([ExtResource("sold_voices_0"), ExtResource("sold_voices_1"), ExtResource("sold_voices_2")])
+VolumeDb = -6.0
+CooldownSeconds = 6.0
+MaxSimultaneous = 1
+MaxDistance = 80.0
+metadata/_custom_type_script = "uid://db1acjl4ofgp1"
+
+[sub_resource type="Resource" id="Resource_radio"]
+script = ExtResource("1_1gbm7")
+Id = &"soldier_radio"
+Event = SubResource("Resource_radio_event")
+metadata/_custom_type_script = "uid://c1jqklaqamamg"
+
 [resource]
 script = ExtResource("2_kovan")
-Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot"), SubResource("Resource_artfire"), SubResource("Resource_artimpact")])
+Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot"), SubResource("Resource_artfire"), SubResource("Resource_artimpact"), SubResource("Resource_rifle"), SubResource("Resource_radio")])
 metadata/_custom_type_script = "uid://doimqsddt711p"

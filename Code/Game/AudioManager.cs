@@ -10,6 +10,8 @@ public partial class AudioManager : Node
     private readonly Dictionary<StringName, SoundEvent> _map = new();
     private readonly Dictionary<ulong, Node> _active = new(); // handle -> player node
     private ulong _nextHandle = 1;
+    private readonly System.Collections.Generic.Dictionary<StringName, int> _playing = new();       // id -> players of it now (MaxSimultaneous)
+    private readonly System.Collections.Generic.Dictionary<StringName, ulong> _lastPlayed = new();  // id -> Time.GetTicksMsec (CooldownSeconds)
 
     public override void _Ready()
     {
@@ -46,6 +48,17 @@ public partial class AudioManager : Node
         return PlayLocal3D(id, worldPos, loop);
     }
 
+    /// <summary>
+    /// Plays a one-shot on this peer only, never sent on: for sounds every peer works out itself
+    /// from synced state (footsteps, radio chatter), so they cost no network traffic. Silent headless.
+    /// </summary>
+    public SoundHandle PlayHere3D(StringName id, Vector3 worldPos)
+    {
+        if (!IsInsideTree() || DisplayServer.GetName() == "headless")
+            return default;
+        return PlayLocal3D(id, worldPos, false);
+    }
+
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
     private void PlayRemote3D(string id, Vector3 worldPos)
     {
@@ -64,6 +77,8 @@ public partial class AudioManager : Node
 
         if (!_map.TryGetValue(id, out var sfx) || sfx.Variations.Count == 0)
             return default;
+        if (!loop && !MayPlay(id, sfx))
+            return default;
 
         var stream = sfx.Variations[GD.RandRange(0, sfx.Variations.Count - 1)];
         float pitch = (sfx.PitchMin == sfx.PitchMax)
@@ -75,7 +90,8 @@ public partial class AudioManager : Node
             Stream = stream,
             Bus = sfx.Bus,
             VolumeDb = sfx.VolumeDb,
-            PitchScale = pitch
+            PitchScale = pitch,
+            MaxDistance = sfx.MaxDistance
         };
 
         AddChild(p);
@@ -86,6 +102,9 @@ public partial class AudioManager : Node
 
         if (!loop)
         {
+            // Counted down when the player goes, however it ends (played out, Stop, StopAll).
+            _playing[id] = PlayingNow(id) + 1;
+            p.TreeExiting += () => _playing[id] = PlayingNow(id) - 1;
             p.Finished += () =>
             {
                 _active.Remove(handle);
@@ -100,6 +119,21 @@ public partial class AudioManager : Node
 
         p.Play();
         return new SoundHandle(handle);
+    }
+
+    private int PlayingNow(StringName id) => _playing.TryGetValue(id, out var n) ? n : 0;
+
+    /// <summary>A one-shot's limits: no more than MaxSimultaneous of it at once, none within CooldownSeconds of the last.</summary>
+    private bool MayPlay(StringName id, SoundEvent sfx)
+    {
+        if (sfx.MaxSimultaneous > 0 && PlayingNow(id) >= sfx.MaxSimultaneous)
+            return false;
+        ulong now = Time.GetTicksMsec();
+        if (sfx.CooldownSeconds > 0f && _lastPlayed.TryGetValue(id, out var last)
+            && now - last < (ulong)(sfx.CooldownSeconds * 1000f))
+            return false;
+        _lastPlayed[id] = now;
+        return true;
     }
 
     public SoundHandle PlayUi(StringName id, bool loop = false)

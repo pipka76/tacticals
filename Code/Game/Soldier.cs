@@ -204,6 +204,7 @@ public partial class Soldier : MovableTeamEntity
     public override void _Process(double delta)
 	{
         HandleAnimation();
+		UpdateSounds(delta);
 		if (IsInState(TeamEntityStates.TERMINATED))
 			return;
 
@@ -444,7 +445,7 @@ public partial class Soldier : MovableTeamEntity
 			return;
 		}
 
-		Main3d.Current.Audio.Play3D("handgun_shot", GlobalPosition);
+		Main3d.Current.Audio.Play3D("rifle_shot", GlobalPosition);
 		var weapPos = GlobalPosition + Vector3.Up * 1.3f;
 		var fireDirection = Projectile.Scatter(target - weapPos, SHOT_SPREAD) * BULLET_SPEED;
 		Main3d.Current.Projectiles.Spawn(new Projectile()
@@ -1099,6 +1100,58 @@ public partial class Soldier : MovableTeamEntity
 		_killed = true;
 		Mute();
 		Main3d.Current.Audio.Play3D("soldier_died", GlobalPosition);
+	}
+
+	/// <summary>Metres walked per footstep sound.</summary>
+	private const float STEP_LENGTH = 0.8f;
+	/// <summary>Seconds between one soldier's radio chatter while idle or on patrol, picked anew each time.</summary>
+	private const float RADIO_MIN_INTERVAL = 20f;
+	private const float RADIO_MAX_INTERVAL = 60f;
+	private Vector3? _stepLastPos;
+	private float _stepWalked;
+	private double _radioT = GD.RandRange(5.0, RADIO_MAX_INTERVAL);
+
+	/// <summary>
+	/// Footsteps while he walks, and now and then radio chatter while he stands idle or patrols.
+	/// Every peer works these out itself from synced state (position, NetState) and plays them only
+	/// there (<see cref="AudioManager.PlayHere3D"/>), so they never go over the network.
+	/// </summary>
+	private void UpdateSounds(double delta)
+	{
+		if (DisplayServer.GetName() == "headless" || !IsVisibleInTree()
+			|| IsInState(TeamEntityStates.TERMINATED) || IsInState(TeamEntityStates.BOARDED) || IsInState(TeamEntityStates.PARACHUTE))
+		{
+			_stepLastPos = null;
+			return;
+		}
+
+		var audio = Main3d.Current?.Audio;
+		if (audio == null)
+			return;
+
+		bool walking = IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL) || IsInState(TeamEntityStates.BOARDING);
+		if (walking && _stepLastPos is { } last)
+		{
+			float moved = new Vector2(GlobalPosition.X - last.X, GlobalPosition.Z - last.Z).Length();
+			if (moved < 5f)   // more is a jump (placed, synced in late), not walking
+				_stepWalked += moved;
+			if (_stepWalked >= STEP_LENGTH)
+			{
+				_stepWalked = 0f;
+				audio.PlayHere3D("soldier_walk", GlobalPosition);
+			}
+		}
+		_stepLastPos = GlobalPosition;
+
+		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.PATROL))
+		{
+			_radioT -= delta;
+			if (_radioT <= 0)
+			{
+				_radioT = GD.RandRange(RADIO_MIN_INTERVAL, RADIO_MAX_INTERVAL);
+				audio.PlayHere3D("soldier_radio", GlobalPosition + Vector3.Up * 1.4f);
+			}
+		}
 	}
 
 	private void ReportDebug()

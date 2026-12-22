@@ -15,6 +15,7 @@ public partial class SoundEvent : Resource
 
     // Optional knobs you’ll likely want eventually:
     [Export] public float CooldownSeconds = 0.0f; // prevent spam
-    [Export] public int MaxSimultaneous = 0;      // 0 = unlimited (you can enforce in manager)
+    [Export] public int MaxSimultaneous = 0;      // 0 = unlimited; more at once are skipped (AudioManager)
+    [Export] public float MaxDistance = 0f;       // 3D only: not heard beyond this many metres; 0 = no limit
 
 }
