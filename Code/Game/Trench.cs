@@ -479,6 +479,13 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     }
 
     /// <summary>A spot on the ground, looked at by any of the men: in range, in the arc ahead, no environment in the way.</summary>
+    public void AddSightCones(List<SightCone> into)
+    {
+        foreach (var post in _posts)
+            if (post.Man != null)
+                into.Add(new SightCone(EyeOf(post), Front, HALF_ARC * 2f, AWARE_RADIUS));
+    }
+
     public bool SeesPoint(Vector3 point)
     {
         var crew = Crew();

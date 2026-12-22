@@ -276,6 +276,7 @@ public partial class BattleHud : Control
 		var worldSize = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		var view = _bigMap.Visible ? _bigMapView : _cornerMap;
 		view.Draw(_icons, worldSize);
+		view.SetFog(FogOfWar.Current?.Texture);
 		// With the debug overlay on, the routes it draws on the battlefield show on the map too.
 		var debug = GameDebug.Current;
 		view.SetRoutes(debug != null && debug.IsEnabled ? debug.Paths() : null);

@@ -221,7 +221,12 @@ public partial class Plains : Node3D, IGameMap
 		var stack = NearestPassable(spawn - (middle - spawn).Normalized() * CRATE_OFFSET);
 		var crateSpots = GameUtils.BuildRingScatterSlots(stack, crates.Count, CRATE_SPACING);
 		for (int i = 0; i < crates.Count; i++)
-			SpawnNetworkCrate(crates[i], crateSpots[i], nextName());
+		{
+			var crate = SpawnNetworkCrate(crates[i], crateSpots[i], nextName());
+			// Behind the soldiers, where none of them looks: the army still knows what it brought.
+			if (crate != null)
+				Spotting.Current?.Reveal(team, crate);
+		}
 
 		if (army.MotoBikeCount > 0 || army.TruckCount > 0)
 			GD.Print($"Plains: {army.MotoBikeCount} motorbikes and {army.TruckCount} trucks skipped - no such units yet");
@@ -316,8 +321,10 @@ public partial class Plains : Node3D, IGameMap
 	private void OpenHud()
 	{
 		// The headless game server has no GUI.
-		if (DisplayServer.GetName() != "headless")
-			BattleHud.Current?.Open(_map);
+		if (DisplayServer.GetName() == "headless")
+			return;
+		BattleHud.Current?.Open(_map);
+		AddChild(FogOfWar.Create(_map));
 	}
 
     public void LoadLevel(MapBlock[][] map)

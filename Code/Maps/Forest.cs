@@ -53,13 +53,17 @@ public partial class Forest : Node3D
     /// Server/offline: fells every standing tree whose trunk reaches within <paramref name="radius"/>
     /// of <paramref name="center"/> (flat), toppling along <paramref name="direction"/>.
     /// </summary>
-    public void Crush(Vector3 center, float radius, Vector3 direction)
+    public int Crush(Vector3 center, float radius, Vector3 direction)
     {
+        var felled = new List<ForestTree>();
         foreach (var tree in Near(center, radius + 2f))
         {
             if (FlatDistance(tree, center) - tree.TrunkRadius <= radius)
-                Fell(tree, direction);
+                felled.Add(tree);
         }
+        foreach (var tree in felled)
+            Fell(tree, direction);
+        return felled.Count;
     }
 
     /// <summary>

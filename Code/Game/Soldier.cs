@@ -768,6 +768,23 @@ public partial class Soldier : MovableTeamEntity
 			&& dot >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
 	}
 
+	/// <summary>
+	/// The view SightCovers judges by, for the fog of war, from synced state only so that a client can
+	/// ask too. A tank's commander adds the tank's sweep: his rotation is where he looks (Tank.PlaceCrew).
+	/// </summary>
+	public void AddSightCones(List<SightCone> into)
+	{
+		var eye = GlobalPosition + Vector3.Up * 1.5f;
+		float yaw = (float)_eyeAngle + GlobalRotation.Y;
+		var look = new Vector2(-Mathf.Sin(yaw), -Mathf.Cos(yaw));
+		into.Add(new SightCone(eye, look, SOLDIER_FOV, AWARE_RADIUS));
+		if (IsInState(TeamEntityStates.SPOT))
+			into.Add(new SightCone(eye, look, SPOT_FOV, SPOT_RANGE));
+		// Binoculars while aboard something: only the man in a tank's hatch has them (SetCommanding).
+		if (IsInState(TeamEntityStates.BOARDED) && NetBinoculars)
+			into.Add(new SightCone(eye, look, Tank.SCAN_FOV, Tank.SCAN_RANGE));
+	}
+
 	private void HandleSpot(double delta)
 	{
 		// Pushed around by flocking: keep facing the spot, and look around it as in idle.

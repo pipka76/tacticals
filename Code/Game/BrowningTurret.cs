@@ -385,6 +385,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         target != this && target != Gunner && InArc(target.GlobalPosition) && InSight(target);
 
     /// <summary>A spot on the ground in the arc and in range, with no environment in the way.</summary>
+    public void AddSightCones(List<SightCone> into)
+    {
+        into.Add(new SightCone(Muzzle, GunForward, SPOT_HALF_ARC * 2f, RANGE));
+    }
+
     public bool SeesPoint(Vector3 point)
     {
         if (Gunner == null || !InArc(point) || Muzzle.DistanceTo(point) > RANGE)

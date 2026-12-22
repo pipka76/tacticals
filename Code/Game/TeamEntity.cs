@@ -310,6 +310,9 @@ public partial class TeamEntity : CharacterBody3D
             return;
 
         WreckFire.Start(this, BlastSize * 0.6f);
+        // Wrecked out of our sight: the fire is hidden with it until someone finds it.
+        if (IsFogged)
+            FogParts();
 
         // Already a wreck when it reached us (spawned to a late peer): it burns, the blast is long over.
         if (Engine.GetProcessFrames() - _enteredFrame < 30)
@@ -527,6 +530,49 @@ public partial class TeamEntity : CharacterBody3D
     }
 
     public TeamMembership Team => _teamMembership;
+
+    /// <summary>Who is aboard. Server / offline only, like everything about passengers.</summary>
+    public IReadOnlyList<TeamEntity> Passengers => _passengers;
+
+    /// <summary>
+    /// Offline only: the local player's team doesn't see it (Spotting), so it isn't drawn and can't be
+    /// clicked. In a network battle such a unit isn't on the player's machine at all.
+    /// </summary>
+    public bool IsFogged { get; private set; }
+
+    /// <summary>What its parts' render layers were before the fog took them off.</summary>
+    private readonly Dictionary<VisualInstance3D, uint> _foggedLayers = new();
+
+    /// <summary>
+    /// Hides or shows the model without touching Visible, which the game reads as "inside something":
+    /// its parts go off every render layer, so neither they nor their shadows are drawn.
+    /// </summary>
+    public void SetFogged(bool fogged)
+    {
+        if (fogged == IsFogged)
+            return;
+        IsFogged = fogged;
+        if (fogged)
+        {
+            FogParts();
+            return;
+        }
+        foreach (var (part, layers) in _foggedLayers)
+            if (GodotObject.IsInstanceValid(part))
+                part.Layers = layers;
+        _foggedLayers.Clear();
+    }
+
+    private void FogParts()
+    {
+        foreach (var node in FindChildren("*", nameof(VisualInstance3D), true, false))
+        {
+            if (node is not VisualInstance3D part || _foggedLayers.ContainsKey(part))
+                continue;
+            _foggedLayers[part] = part.Layers;
+            part.Layers = 0;
+        }
+    }
 
     /// <summary>
     /// Whose it is: the team that deployed it or last got in. An emptied vehicle goes NEUTRAL (anyone

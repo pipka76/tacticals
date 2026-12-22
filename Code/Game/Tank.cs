@@ -13,6 +13,14 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// <summary>How far ahead of the middle the nose circle sits.</summary>
     private const float CRUSH_NOSE = 1.6f;
     private Vector3 _lastCrushPos;
+    /// <summary>Share of its speed each tree it fells costs the tank.</summary>
+    private const float FELL_DRAG = 0.4f;
+    /// <summary>Most of its speed felling can take: it always ploughs on at 30% at least.</summary>
+    private const float MAX_FELL_DRAG = 0.7f;
+    /// <summary>How fast the speed comes back once no more trees go down (share per second).</summary>
+    private const float FELL_RECOVER = 0.1f;
+    /// <summary>Speed lost to felling trees right now (0 = none): see CrushTrees.</summary>
+    private float _fellDrag;
 
     /// <summary>One of ours is manned (an empty one goes neutral), so there is someone to get out.</summary>
     public override void AddCommands(HashSet<CommandMode> into)
@@ -73,8 +81,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
     // wider, longer one where the commander is looking - only with the full crew of CrewSize aboard.
     private const float FORWARD_RANGE = 70f;
     private const float FORWARD_FOV = 30f;
-    private const float SCAN_RANGE = 100f;
-    private const float SCAN_FOV = 60f;
+    public const float SCAN_RANGE = 100f;
+    public const float SCAN_FOV = 60f;
 
     // The commander looks about like a person: a while looking ahead, then a round of the hull in
     // head turns of SCAN_STEP, holding each look a moment, then ahead again.
@@ -258,6 +266,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
         return scan.Dot(dir) >= Mathf.Cos(Mathf.DegToRad(SCAN_FOV / 2));
     }
 
+    /// <summary>The driver's view ahead, for the fog of war; the commander brings the sweep himself (Soldier.AddSightCones).</summary>
+    public void AddSightCones(List<SightCone> into)
+    {
+        into.Add(new SightCone(GlobalPosition + Vector3.Up * 1.5f, -GlobalBasis.Z, FORWARD_FOV, FORWARD_RANGE));
+    }
+
     private Vector2 ScanDirection(Vector2 forward)
     {
         float a = ScanAngle;
@@ -325,7 +339,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
             _attackT -= delta;
 
         HandleState(delta);
-        CrushTrees();
+        CrushTrees(delta);
         // After the move, so the man in the hatch rides with the tank this very frame.
         PlaceCrew();
     }
@@ -333,10 +347,13 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// <summary>
     /// Server/offline: the tank drives straight through a forest, snapping every tree its hull
     /// meets (Forest.Crush) - a circle round the middle and one round the nose - so they fall the
-    /// way it is going.
+    /// way it is going. Every tree it fells costs it <see cref="FELL_DRAG"/> of its speed, coming
+    /// back at <see cref="FELL_RECOVER"/> a second, so ploughing through a forest is slower than
+    /// going round it.
     /// </summary>
-    private void CrushTrees()
+    private void CrushTrees(double delta)
     {
+        _fellDrag = Mathf.Max(0f, _fellDrag - FELL_RECOVER * (float)delta);
         var forest = Forest.Current;
         var moved = GlobalPosition - _lastCrushPos;
         moved.Y = 0f;
@@ -347,8 +364,10 @@ public partial class Tank : MovableTeamEntity, IPassengers
         var nose = -GlobalBasis.Z;
         nose.Y = 0f;
         nose = nose.Normalized();
-        forest.Crush(GlobalPosition, CRUSH_RADIUS, moved);
-        forest.Crush(GlobalPosition + nose * CRUSH_NOSE, CRUSH_RADIUS, moved);
+        int felled = forest.Crush(GlobalPosition, CRUSH_RADIUS, moved)
+                   + forest.Crush(GlobalPosition + nose * CRUSH_NOSE, CRUSH_RADIUS, moved);
+        if (felled > 0)
+            _fellDrag = Mathf.Min(MAX_FELL_DRAG, _fellDrag + FELL_DRAG * felled);
     }
 
     private void HandleState(double delta)
@@ -643,7 +662,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
         var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
         if ((MoveToCoordinates - globalPositionFlat).Length() > 1f)
         {
-            var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED, out var steer, out var n);
+            var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED * (1f - _fellDrag), out var steer, out var n);
             if (step == StepResult.Degenerate)
                 return;
 

@@ -20,6 +20,9 @@ using tacticals.Code.Game;
 ///   the team's units looks at that spot again (or sees the vehicle elsewhere, as an enemy).
 /// Hostility is by ownership (TeamEntity.IsHostileTo), not crew: an enemy's empty vehicle is
 /// spotted, lost and killed like a manned one - nobody can tell a decoy from afar.
+/// It also decides what each team's players have on their battlefield at all (UpdateShown), the fog of
+/// war: the server spawns a unit only to those (BattleNetwork.ShowUnits), offline it is just not drawn
+/// (TeamEntity.SetFogged). FogOfWar draws the fog on the ground from the same view cones.
 /// The server sends every player the marks of their team every tick. Added by Main3d under itself
 /// on both sides, so the RPC reaches its counterpart.
 /// </summary>
@@ -32,6 +35,16 @@ public partial class Spotting : Node
 	private const float TickSeconds = 0.25f;
 	private const float EyeHeight = 1.5f;
 	private const float AimHeight = 1.2f;
+	/// <summary>
+	/// How long an enemy out of sight is still shown on the battlefield (its mark is Lost at once):
+	/// the view cones sweep, and it would flicker otherwise.
+	/// </summary>
+	public const float ShownLinger = 2f;
+	/// <summary>
+	/// Anything this close to a unit is shown to its player, whichever way it looks - the fog of war is
+	/// clear there too. Only shown: it is not Spotted, so nobody turns to it or fires.
+	/// </summary>
+	public const float NearRadius = 20f;
 
 	public enum MarkKind { Soldier, Tank, Heli, Artillery }
 	public enum MarkState { Spotted, Lost, Dead, Parked }
@@ -51,6 +64,13 @@ public partial class Spotting : Node
 		public readonly Dictionary<ulong, EnemyMark> Marks = new();
 		/// <summary>Dead enemies already decided on, so a death is judged once.</summary>
 		public readonly HashSet<ulong> HandledDead = new();
+		/// <summary>What the team's players have on their battlefield, by seconds since it was last seen.</summary>
+		public readonly Dictionary<ulong, float> Shown = new();
+		/// <summary>
+		/// Things that don't move by themselves (crates, wrecks, structures) stay shown once seen, for
+		/// as long as they are where they were seen: this is where.
+		/// </summary>
+		public readonly Dictionary<ulong, Vector2> Remembered = new();
 	}
 
 	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN };
@@ -165,24 +185,59 @@ public partial class Spotting : Node
 			if (KindOf(entity).HasValue)
 				units.Add(entity);
 
+		// Everything the fog of war can hide: crates and structures too.
+		var hideable = new HashSet<TeamEntity>(Main3d.Current.Map.GetEntities());
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+			if (node is TeamEntity structure)
+				hideable.Add(structure);
+
 		foreach (var team in Teams)
 		{
-			if (!_knowledge.TryGetValue(team, out var known))
-				_knowledge[team] = known = new TeamKnowledge();
-			Update(team, known, units);
+			var known = KnowledgeOf(team);
+			var (spotters, posts) = LookoutsOf(GetTree(), team, units);
+			Update(team, known, units, spotters, posts);
+			UpdateShown(team, known, hideable, spotters, posts);
 		}
 
 		if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer && BattleNetwork.Current != null)
+		{
 			foreach (var (peer, team) in BattleNetwork.Current.ReadyPlayers())
-				SendMarks(peer, _knowledge[team]);
+			{
+				var known = _knowledge[team];
+				SendMarks(peer, known);
+				BattleNetwork.Current.ShowUnits(peer, hideable, e => known.Shown.ContainsKey(e.GetInstanceId()));
+			}
+		}
+		else if (FogOfWar.Current?.Team is { } mine && _knowledge.TryGetValue(mine, out var ours))
+		{
+			foreach (var entity in hideable)
+				entity.SetFogged(!ours.Shown.ContainsKey(entity.GetInstanceId()));
+		}
 	}
 
-	private void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units)
+	private TeamKnowledge KnowledgeOf(TeamMembership team)
+	{
+		if (!_knowledge.TryGetValue(team, out var known))
+			_knowledge[team] = known = new TeamKnowledge();
+		return known;
+	}
+
+	/// <summary>Server / offline: <paramref name="team"/> knows where this lies without having looked - a crate its army brought.</summary>
+	public void Reveal(TeamMembership team, TeamEntity entity)
+	{
+		KnowledgeOf(team).Remembered[entity.GetInstanceId()] = Flat(entity);
+	}
+
+	/// <summary>
+	/// Who looks out for <paramref name="team"/>: its units that can see, and its manned posts, which
+	/// see in place of the men in them. Works on a client too (FogOfWar).
+	/// </summary>
+	public static (List<TeamEntity> Spotters, List<ILookout> Posts) LookoutsOf(SceneTree tree, TeamMembership team, IEnumerable<TeamEntity> units)
 	{
 		// Posts look out with their own view; whoever mans one sees only through it.
 		var posts = new List<ILookout>();
 		var watchers = new HashSet<TeamEntity>();
-		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+		foreach (var node in tree.GetNodesInGroup(EntityGroup.GARRISONS))
 		{
 			if (node is not ILookout post || node is not TeamEntity entity || !entity.IsMemberOf(team) || !post.IsWatching)
 				continue;
@@ -192,9 +247,108 @@ public partial class Spotting : Node
 
 		var spotters = new List<TeamEntity>();
 		foreach (var unit in units)
-			if (unit.IsMemberOf(team) && IsAlive(unit) && unit.IsVisibleInTree() && !watchers.Contains(unit))
+			if (KindOf(unit).HasValue && unit.IsMemberOf(team) && IsAlive(unit) && unit.IsVisibleInTree() && !watchers.Contains(unit))
 				spotters.Add(unit);
+		return (spotters, posts);
+	}
 
+	/// <summary>Adds the view cones <paramref name="spotter"/> sees with (what Covers judges by), for the fog of war.</summary>
+	public static void AddSightCones(TeamEntity spotter, List<SightCone> into)
+	{
+		switch (spotter)
+		{
+			case Soldier soldier:
+				soldier.AddSightCones(into);
+				break;
+			case Tank tank:
+				tank.AddSightCones(into);
+				break;
+			default:
+				var eye = spotter is Heli ? spotter.GlobalPosition : spotter.GlobalPosition + Vector3.Up * EyeHeight;
+				into.Add(new SightCone(eye, -spotter.GlobalBasis.Z, FovOf(spotter), RangeOf(spotter)));
+				break;
+		}
+	}
+
+	/// <summary>
+	/// What the team's players get to see on the battlefield (TeamKnowledge.Shown): their own, whatever
+	/// is in view or right beside a unit of theirs (NearRadius), for ShownLinger after that, and things
+	/// that lie still where they were last seen.
+	/// </summary>
+	private static void UpdateShown(TeamMembership team, TeamKnowledge known, HashSet<TeamEntity> entities,
+		List<TeamEntity> spotters, List<ILookout> posts)
+	{
+		var present = new HashSet<ulong>();
+		var seenNow = new List<TeamEntity>();
+		foreach (var entity in entities)
+		{
+			var id = entity.GetInstanceId();
+			present.Add(id);
+			var at = Flat(entity);
+			bool ours = entity.IsMemberOf(team) || (entity.IsMemberOf(TeamMembership.NEUTRAL) && entity.Owner == team);
+			bool still = !KindOf(entity).HasValue || !IsAlive(entity) || !entity.IsHostileTo(team);
+
+			// Moved, or taken inside something, since it was seen: no longer known to be there.
+			if (known.Remembered.TryGetValue(id, out var was) && (!still || !entity.IsVisibleInTree() || was.DistanceTo(at) > 1f))
+				known.Remembered.Remove(id);
+			bool remembered = known.Remembered.ContainsKey(id);
+
+			if (ours || remembered || (entity.IsVisibleInTree() && IsInView(known, entity, spotters, posts)))
+			{
+				known.Shown[id] = 0f;
+				seenNow.Add(entity);
+				if (still && !ours)
+					known.Remembered[id] = at;
+			}
+			else if (known.Shown.TryGetValue(id, out var age))
+			{
+				if (age + TickSeconds > ShownLinger)
+					known.Shown.Remove(id);
+				else
+					known.Shown[id] = age + TickSeconds;
+			}
+		}
+
+		// Whoever stands out in the open on something shown (a commander in his hatch, a gun's crew) shows with it.
+		foreach (var carrier in seenNow)
+		{
+			foreach (var man in carrier is ILookout post ? post.Watchers : carrier.Passengers)
+				if (GodotObject.IsInstanceValid(man) && man.IsVisibleInTree())
+					known.Shown[man.GetInstanceId()] = 0f;
+		}
+
+		foreach (var id in new List<ulong>(known.Shown.Keys))
+			if (!present.Contains(id))
+				known.Shown.Remove(id);
+		foreach (var id in new List<ulong>(known.Remembered.Keys))
+			if (!present.Contains(id))
+				known.Remembered.Remove(id);
+	}
+
+	private static bool IsInView(TeamKnowledge known, TeamEntity entity, List<TeamEntity> spotters, List<ILookout> posts)
+	{
+		var at = Flat(entity);
+		foreach (var spotter in spotters)
+			if (Flat(spotter).DistanceSquaredTo(at) <= NearRadius * NearRadius)
+				return true;
+		foreach (var post in posts)
+			if (post is TeamEntity structure && Flat(structure).DistanceSquaredTo(at) <= NearRadius * NearRadius)
+				return true;
+
+		// A living enemy unit was looked for just now, for its mark.
+		if (known.Marks.TryGetValue(entity.GetInstanceId(), out var mark) && mark.State == MarkState.Spotted)
+			return true;
+		// A crate is lower than the aim point, so the look goes just over it.
+		if (entity is Crate)
+			return LooksAt(spotters, posts, entity.GlobalPosition + Vector3.Up * AimHeight);
+		return IsSeenBy(spotters, posts, entity);
+	}
+
+	private static Vector2 Flat(TeamEntity entity) => new(entity.GlobalPosition.X, entity.GlobalPosition.Z);
+
+	private static void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units,
+		List<TeamEntity> spotters, List<ILookout> posts)
+	{
 		// Age what we have; expired marks go.
 		var ids = new List<ulong>(known.Marks.Keys);
 		foreach (var id in ids)
@@ -281,7 +435,11 @@ public partial class Spotting : Node
 	private static bool LooksAtSpot(List<TeamEntity> spotters, List<ILookout> posts, Vector2 spot)
 	{
 		var map = Main3d.Current.Map;
-		var aim = new Vector3(spot.X, map.GetTerrainHeight(spot) + AimHeight, spot.Y);
+		return LooksAt(spotters, posts, new Vector3(spot.X, map.GetTerrainHeight(spot) + AimHeight, spot.Y));
+	}
+
+	private static bool LooksAt(List<TeamEntity> spotters, List<ILookout> posts, Vector3 aim)
+	{
 		foreach (var post in posts)
 			if (post.SeesPoint(aim))
 				return true;

@@ -69,7 +69,7 @@ public static class Minimap
     }
 
     /// <summary>Ground height of every sub-cell (BIOMEHEATMAPSCALE per block and axis).</summary>
-    private static float[,] Heights(MapBlock[][] map)
+    public static float[,] Heights(MapBlock[][] map)
     {
         const int s = MapConstants.BIOMEHEATMAPSCALE;
         var heights = new float[map.Length * s, map[0].Length * s];

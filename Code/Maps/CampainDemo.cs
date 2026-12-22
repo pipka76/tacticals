@@ -41,7 +41,10 @@ public partial class CampainDemo :  Node3D, IGameMap
             TargetRange.Build(this);
 		
         if (_map != null && DisplayServer.GetName() != "headless")
+        {
             BattleHud.Current?.Open(_map);
+            AddChild(FogOfWar.Create(_map));
+        }
     }
 
     public void ToggleMinimap()
@@ -69,6 +72,10 @@ public partial class CampainDemo :  Node3D, IGameMap
         player.Team = team;
         GetNode<Node>("Players").AddChild(player);
         player.GlobalPosition = new Vector3(globalFlatPosition.X, 0, globalFlatPosition.Y);
+        // The empty vehicles and crates standing about are there for the player: known from the start.
+        foreach (var entity in GetEntities(TeamMembership.NEUTRAL))
+            if (!entity.IsHostileTo(team))
+                Spotting.Current?.Reveal(team, entity);
         return player;
     }
 

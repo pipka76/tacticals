@@ -21,4 +21,7 @@ public interface ILookout
 
     /// <summary>Whether a spot on the ground is in range, in the arc and not hidden by the environment.</summary>
     bool SeesPoint(Vector3 point);
+
+    /// <summary>Adds the view it has right now, for the fog of war (FogOfWar).</summary>
+    void AddSightCones(List<SightCone> into);
 }

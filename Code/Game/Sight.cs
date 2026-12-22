@@ -3,6 +3,15 @@ using Godot;
 
 namespace tacticals.Code.Game;
 
+/// <summary>One view cone on the ground: from <see cref="Eye"/> along <see cref="Direction"/> (world XZ, unit length), <see cref="Fov"/> degrees wide in all.</summary>
+public readonly record struct SightCone(Vector3 Eye, Vector2 Direction, float Fov, float Range)
+{
+    public SightCone(Vector3 eye, Vector3 forward, float fov, float range)
+        : this(eye, new Vector2(forward.X, forward.Z).Normalized(), fov, range)
+    {
+    }
+}
+
 /// <summary>
 /// Spotting shared by everything that looks out for enemies from a fixed eye - the tower's
 /// occupant, the turret's gunner. What counts as a target stays with the caller.

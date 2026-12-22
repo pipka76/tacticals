@@ -52,6 +52,8 @@ public partial class MinimapView : TextureRect
 	[Export] public bool InteractiveIcons;
 
 	private Control _icons;
+	/// <summary>The fog of war over the map area, under routes and icons (minimap_fog.gdshader).</summary>
+	private TextureRect _fog;
 	/// <summary>Under the icons: debug routes (SetRoutes), drawn through its draw signal.</summary>
 	private Control _routes;
 	private readonly List<(Vector3[] Points, bool Loop)> _routeList = new();
@@ -70,6 +72,7 @@ public partial class MinimapView : TextureRect
 	{
 		_icons = GetNode<Control>("Icons");
 		_routes = GetNode<Control>("Routes");
+		_fog = GetNode<TextureRect>("Fog");
 		_routes.Draw += DrawRoutes;
 	}
 
@@ -122,8 +125,21 @@ public partial class MinimapView : TextureRect
 		Texture = null;
 		_drawn.Clear();
 		SetRoutes(null);
+		SetFog(null);
 		foreach (var icon in _icons.GetChildren())
 			icon.QueueFree();
+	}
+
+	/// <summary>Dims what no unit of ours sees (FogOfWar.Texture, laid over the map area); null for none.</summary>
+	public void SetFog(Texture2D fog)
+	{
+		_fog.Visible = fog != null && Texture != null;
+		if (!_fog.Visible)
+			return;
+		var rect = MapRect();
+		_fog.Texture = fog;
+		_fog.Position = rect.Position;
+		_fog.Size = rect.Size;
 	}
 
 	/// <summary>The map area inside this control, in local pixels (the picture without its sea ring).</summary>

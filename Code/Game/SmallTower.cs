@@ -361,6 +361,13 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout
         return false;
     }
 
+    public void AddSightCones(List<SightCone> into)
+    {
+        var frame = PlacedFrame.Basis.Orthonormalized();
+        foreach (var window in WINDOWS)
+            into.Add(new SightCone(WindowEye(window), frame * window, WINDOW_HALF_ARC * 2f, AWARE_RADIUS));
+    }
+
     /// <summary>The slits whose arc <paramref name="point"/> is in.</summary>
     private IEnumerable<Vector3> WindowsFacing(Vector3 point)
     {

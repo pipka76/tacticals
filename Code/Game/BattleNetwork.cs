@@ -312,7 +312,7 @@ public partial class BattleNetwork : Node
 
 	/// <summary>
 	/// Server: a unit is being spawned (Plains' spawn function, before it enters the tree). It is
-	/// replicated only to players whose level is built - the rest get it on LevelReady.
+	/// replicated to nobody yet: Spotting shows it to the players whose team sees it (ShowUnits).
 	/// </summary>
 	public void OnServerUnitCreated(TeamEntity unit)
 	{
@@ -321,8 +321,24 @@ public partial class BattleNetwork : Node
 			return;
 
 		sync.PublicVisibility = false;
-		foreach (var slot in _slots.Values.Where(s => s.LevelReady))
-			sync.SetVisibilityFor((int)slot.Peer, true);
+	}
+
+	/// <summary>
+	/// Server: puts exactly the units <paramref name="shown"/> accepts on a player's machine. The
+	/// spawner follows the synchronizer's visibility, so a unit that goes out of sight is despawned
+	/// there and spawned again when seen - a player never holds what their team doesn't see.
+	/// </summary>
+	public void ShowUnits(long peer, IEnumerable<TeamEntity> units, Func<TeamEntity, bool> shown)
+	{
+		foreach (var unit in units)
+		{
+			var sync = unit.GetNodeOrNull<MultiplayerSynchronizer>(SYNCHRONIZER);
+			if (sync == null)
+				continue;
+			bool show = shown(unit);
+			if (sync.GetVisibilityFor((int)peer) != show)
+				sync.SetVisibilityFor((int)peer, show);
+		}
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
@@ -337,17 +353,8 @@ public partial class BattleNetwork : Node
 
 		slot.LevelReady = true;
 		SetLoadingTimeout(peer, false);
-		var units = Main3d.Current.Map?.GetEntities() ?? Enumerable.Empty<TeamEntity>();
-		int count = 0;
-		foreach (var unit in units)
-		{
-			var sync = unit.GetNodeOrNull<MultiplayerSynchronizer>(SYNCHRONIZER);
-			if (sync == null)
-				continue;
-			sync.SetVisibilityFor((int)peer, true);
-			count++;
-		}
-		GD.Print($"BattleNetwork: peer {peer} has the level, sending {count} units");
+		// Their units, and the enemies in sight, follow with Spotting's next tick (ShowUnits).
+		GD.Print($"BattleNetwork: peer {peer} has the level");
 
 		// Trees felled before this player's level was built go down at once.
 		var felled = Forest.Current?.Felled;

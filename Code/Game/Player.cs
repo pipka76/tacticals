@@ -127,6 +127,7 @@ public partial class Player : Node3D
 			AddChild(_commandCursor);
 			CreateSelectionBox();
 			BattleHud.Current?.SetTeam(_myTeam);
+			FogOfWar.Current?.SetTeam(_myTeam);
 		}
 
 		//Input.SetCustomMouseCursor(_mouse_cursor_select, Input.CursorShape.Arrow, new Vector2(0, 8));
@@ -305,11 +306,11 @@ public partial class Player : Node3D
 			if (v.AsGodotObject() is Node hit)
 			{
 				var team = hit.GetParentOrNull<TeamEntity>();
-				if (team != null) return team;
+				if (team != null) return team.IsFogged ? null : team;
 
 				// If collider might be deeper than one level:
 				for (Node n = hit; n != null; n = n.GetParent())
-					if (n is TeamEntity t) return t;
+					if (n is TeamEntity t) return t.IsFogged ? null : t;
 			}
 		}
 		
@@ -986,7 +987,7 @@ public partial class Player : Node3D
 		for (Node n = MouseRaycastToEntity(0b1 | PICK_LAYER); n != null; n = n.GetParent())
 		{
 			if (n is TeamEntity entity)
-				return entity.IsInGroup(EntityGroup.GARRISONS) ? entity : null;
+				return entity.IsInGroup(EntityGroup.GARRISONS) && !entity.IsFogged ? entity : null;
 		}
 
 		return null;
@@ -1346,7 +1347,7 @@ public partial class Player : Node3D
 		{
 			for (Node n = hit; n != null; n = n.GetParent())
 			{
-				if (n is Crate crate) return crate;
+				if (n is Crate crate) return crate.IsFogged ? null : crate;
 				if (n is BuildSite site) return site;
 			}
 		}
