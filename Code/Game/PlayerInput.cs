@@ -275,6 +275,15 @@ public partial class PlayerInput : MultiplayerSynchronizer
             _IsCancelPressed = false;
         }
 
+        // Before the start, or after the end: look around and select, but the server takes no orders.
+        if (BattleReferee.Current?.AcceptsOrders == false)
+        {
+            IsMoveArmy = IsPatrolArmy = IsBoarding = IsExiting = IsBuilding = IsFiring = false;
+            _IsMoveArmyReleased = _IsPatrolArmyReleased = false;
+            PaletteSlotPressed = -1;
+            ArmedMode = CommandMode.None;
+        }
+
         var move = Input.GetVector("cam_left", "cam_right", "cam_forward", "cam_backward");
 		// Rotate movement by camera yaw so WASD is relative to where the camera is looking.
 		var move3 = new Vector3(move.X, 0f, move.Y).Rotated(Vector3.Up, CameraYaw);

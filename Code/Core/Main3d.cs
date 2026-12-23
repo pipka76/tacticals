@@ -44,6 +44,8 @@ public partial class Main3d : Node
 		AddChild(new BattleCommands { Name = "BattleCommands" });
 		// Likewise: the server tells each player what their team has spotted.
 		AddChild(new Spotting { Name = "Spotting" });
+		// Likewise: the server holds the start until everyone has loaded, and decides who won.
+		AddChild(new BattleReferee { Name = "BattleReferee" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{

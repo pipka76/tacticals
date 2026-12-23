@@ -44,15 +44,19 @@ public partial class ServerLifecycle : Node
 	}
 
 	/// <summary>
-	/// Call when the battle is decided. Reports the results to the API, then quits.
+	/// Call when the battle is decided. Reports the results to the API, then quits once
+	/// <paramref name="linger"/> seconds are over (the players still get their result) or everyone left.
 	/// </summary>
-	public async void FinishBattle(string statistics)
+	public async void FinishBattle(string statistics, double linger = 0)
 	{
 		if (_quitting)
 			return;
 		_quitting = true;
 
+		var lingerEnd = Time.GetTicksMsec() + linger * 1000;
 		await ReportFinishAsync(statistics);
+		while (_connectedPeers > 0 && Time.GetTicksMsec() < lingerEnd)
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		Quit(GameServerExit.Finished);
 	}
 

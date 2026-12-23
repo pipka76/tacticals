@@ -174,6 +174,13 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 
 	private void OnDeployPressed()
 	{
+		// A team without a living soldier is out (BattleReferee): it would lose right at the start.
+		if (!_demo && _armyGrid.ToArmySetup().SoldierCount == 0)
+		{
+			_status.Text = "Your army needs at least one soldier.";
+			return;
+		}
+
 		_deployButton.Disabled = true;
 		_armyGrid.Editable = false;
 		Main3d.Current.Session.ArmyLayout = _armyGrid.GetLayout();

@@ -259,6 +259,10 @@ public partial class BattleCommands : Node
 		if (!Multiplayer.IsServer())
 			return false;
 
+		// Before everyone has loaded, or after the end.
+		if (BattleReferee.Current?.AcceptsOrders == false)
+			return false;
+
 		var sender = Multiplayer.GetRemoteSenderId();
 		if (BattleNetwork.Current != null && BattleNetwork.Current.TryGetTeam(sender, out team))
 			return true;

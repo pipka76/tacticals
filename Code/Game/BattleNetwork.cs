@@ -271,7 +271,18 @@ public partial class BattleNetwork : Node
 			SpawnArmy(slot, _deployed[peer]);
 			RpcId(peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 		}
+		BattleReferee.Current.BeginStart(order.Select(peer => _slots[peer].Team).Distinct());
 	}
+
+	/// <summary>Server: how many of the players connected to the battle have built the level.</summary>
+	public (int Ready, int Expected) LoadProgress() => (_slots.Values.Count(s => s.LevelReady), _slots.Count);
+
+	/// <summary>Server: someone playing <paramref name="team"/> is connected.</summary>
+	public bool HasPlayer(TeamMembership team) => _slots.Values.Any(s => s.Team == team);
+
+	/// <summary>Server: profiles that played <paramref name="team"/>, connected or not. Empty when started by hand.</summary>
+	public List<Guid> ProfilesOf(TeamMembership team) =>
+		_slotsByProfile.Where(p => p.Value.Team == team).Select(p => p.Key).ToList();
 
 	private PlayerSlot NewSlot(long peer, Guid? profile)
 	{
@@ -361,6 +372,8 @@ public partial class BattleNetwork : Node
 		var felled = Forest.Current?.Felled;
 		if (felled != null && felled.Count > 0)
 			RpcId(peer, nameof(TreesFelled), felled.Select(f => f.Id).ToArray(), felled.Select(f => f.Direction).ToArray(), true);
+
+		BattleReferee.Current.OnLevelReady(peer, slot.Team);
 	}
 
 	/// <summary>Server: trees felled (Forest.Fell), sent to every player whose level is built. Does nothing offline.</summary>
@@ -455,6 +468,8 @@ public partial class BattleNetwork : Node
 		// input to ourselves rather than syncing it to a node the server doesn't have.
 		player.GetNode<MultiplayerSynchronizer>("PlayerInput").PublicVisibility = false;
 		_inBattle = true;
+		// No orders until everyone has the level.
+		BattleReferee.Current.WaitForStart();
 		GD.Print($"BattleNetwork: battle begins, playing {(TeamMembership)team} from {spawn}");
 
 		// Now the units have somewhere to go.
@@ -468,17 +483,39 @@ public partial class BattleNetwork : Node
 		if (!_inBattle)
 			return;
 
-		_inBattle = false;
-		_map = null;
-		_bases.Clear();
-		GD.Print("BattleNetwork: lost the game server mid-battle");
-		Main3d.Current.EndGame();
-		Main3d.Current.LeaveServer();
-		Main3d.Current.Session.LeaveBattle();
+		// The server closes once the battle is decided. The result stays up, over the menu background,
+		// until the player leaves it (LeaveBattle).
+		bool decided = BattleReferee.Current.CurrentPhase == BattleReferee.Phase.Over;
+		CloseBattle();
+		if (decided)
+			return;
 
+		GD.Print("BattleNetwork: lost the game server mid-battle");
 		var context = new NavigateContext();
 		context.Metadata.Add(LobbyMenu.MESSAGE_META, "Lost the connection to the game server.");
 		Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.LOBBYMENU, context);
+	}
+
+	/// <summary>Client: out of the battle, or its result, and back to the lobby.</summary>
+	public void LeaveBattle()
+	{
+		CloseBattle();
+		Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.LOBBYMENU);
+	}
+
+	/// <summary>Client: takes the level down and drops the server. Does nothing more if that is done already.</summary>
+	private void CloseBattle()
+	{
+		if (!_inBattle)
+			return;
+
+		_inBattle = false;
+		_map = null;
+		_bases.Clear();
+		Main3d.Current.EndGame();
+		Main3d.Current.LeaveServer();
+		Main3d.Current.Session.LeaveBattle();
+		BattleReferee.Current.Reset();
 	}
 
 	#endregion

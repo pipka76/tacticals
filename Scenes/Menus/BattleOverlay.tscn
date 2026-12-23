@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://Assets/UI/Theme/FieldTabs.tres" id="1_theme"]
+[ext_resource type="Script" path="res://Code/UI/BattleOverlay.cs" id="2_overlay"]
+
+[node name="BattleOverlay" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("1_theme")
+script = ExtResource("2_overlay")
+
+[node name="Banner" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_top = 48.0
+offset_bottom = 48.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_type_variation = &"GlassPanel"
+
+[node name="Text" type="Label" parent="Banner"]
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="Result" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.45)
+
+[node name="Center" type="CenterContainer" parent="Result"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Result/Center"]
+custom_minimum_size = Vector2(480, 0)
+layout_mode = 2
+theme_type_variation = &"GlassPanel"
+
+[node name="VBox" type="VBoxContainer" parent="Result/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="Title" type="Label" parent="Result/Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"TitleLabel"
+horizontal_alignment = 1
+
+[node name="Details" type="Label" parent="Result/Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+horizontal_alignment = 1
+
+[node name="btnLobby" type="Button" parent="Result/Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "Back to the lobby"

@@ -14,6 +14,7 @@
 [ext_resource type="PackedScene" uid="uid://c8prepbattle01" path="res://Scenes/Menus/PrepareForBattleMenu.tscn" id="12_prep"]
 [ext_resource type="PackedScene" uid="uid://c7battlehud01" path="res://Scenes/Menus/BattleHud.tscn" id="13_hud"]
 [ext_resource type="PackedScene" path="res://Scenes/Menus/TopBar.tscn" id="14_topbar"]
+[ext_resource type="PackedScene" path="res://Scenes/Menus/BattleOverlay.tscn" id="15_overlay"]
 
 [node name="Main3d" type="Node3D" unique_id=589792418]
 script = ExtResource("1_iggqh")
@@ -31,6 +32,8 @@ script = ExtResource("3_4wqfk")
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=510637318]
 
 [node name="BattleHud" parent="CanvasLayer" instance=ExtResource("13_hud")]
+
+[node name="BattleOverlay" parent="CanvasLayer" instance=ExtResource("15_overlay")]
 
 [node name="StartMenu" parent="CanvasLayer" unique_id=324517436 instance=ExtResource("1_hql2v")]
 
