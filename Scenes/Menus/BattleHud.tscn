@@ -9,6 +9,7 @@
 [ext_resource type="Texture2D" uid="uid://b1exbss7k5bry" path="res://Assets/UI/Minimap/Skull.svg" id="7_skull"]
 [ext_resource type="Texture2D" uid="uid://3t2ubnrblq4y" path="res://Assets/UI/Minimap/Parachute.svg" id="7_parachute"]
 [ext_resource type="Texture2D" uid="uid://07hntplye5g8" path="res://Assets/UI/Minimap/Flag.svg" id="7_flag"]
+[ext_resource type="Texture2D" path="res://Assets/UI/Minimap/Camp.svg" id="7_camp"]
 [ext_resource type="Texture2D" uid="uid://dr2xibwwu45vb" path="res://Assets/UI/Commands/Move.svg" id="8_move"]
 [ext_resource type="Texture2D" uid="uid://t2ebn18s1ot7" path="res://Assets/UI/Commands/Patrol.svg" id="9_patrol"]
 [ext_resource type="Texture2D" uid="uid://bwmkq22y2fql6" path="res://Assets/UI/Commands/Board.svg" id="10_board"]
@@ -47,6 +48,7 @@ ArtilleryIcon = ExtResource("6_artillery")
 SkullIcon = ExtResource("7_skull")
 ParachuteIcon = ExtResource("7_parachute")
 FlagIcon = ExtResource("7_flag")
+CampIcon = ExtResource("7_camp")
 MoveIcon = ExtResource("8_move")
 PatrolIcon = ExtResource("9_patrol")
 BoardIcon = ExtResource("10_board")

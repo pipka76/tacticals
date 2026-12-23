@@ -36,6 +36,8 @@ public partial class BattleHud : Control
 	[Export] public Texture2D ParachuteIcon;
 	/// <summary>A base (IGameMap.Bases): ours in FriendlyColor, a found enemy one in EnemyColor - under everything else.</summary>
 	[Export] public Texture2D FlagIcon;
+	/// <summary>The villagers' camp (IGameMap.Camp), known to everyone from the start: PrepareForBattleMenu shows it too.</summary>
+	[Export] public Texture2D CampIcon;
 	[ExportGroup("Command palette")]
 	[Export] public Texture2D MoveIcon;
 	[Export] public Texture2D PatrolIcon;
@@ -54,6 +56,7 @@ public partial class BattleHud : Control
 	[ExportGroup("")]
 	[Export] public Color FriendlyColor = new(0.2f, 0.6f, 1f);
 	[Export] public Color EnemyColor = new(0.87f, 0.21f, 0.25f);
+	[Export] public Color CampColor = new(1f, 0.85f, 0.5f);
 	/// <summary>Our units that are selected (so they don't group with the unselected ones either).</summary>
 	[Export] public Color SelectedColor = new(0.7f, 0.95f, 1f);
 	/// <summary>Opacity of an enemy we lost sight of, at its last seen position.</summary>
@@ -288,6 +291,10 @@ public partial class BattleHud : Control
 		view.SetRoutes(debug != null && debug.IsEnabled ? debug.Paths() : null);
 	}
 
+	/// <summary>The icon of the villagers' camp at <paramref name="camp"/>, for any MinimapView.</summary>
+	public MinimapView.MapIcon CampMark(Vector2 camp) =>
+		new() { Texture = CampIcon, World = camp, Color = CampColor, Alpha = 1f };
+
 	/// <summary>Everything the maps show this frame: enemy marks first, so our own units end up on top.</summary>
 	private void CollectIcons()
 	{
@@ -314,6 +321,9 @@ public partial class BattleHud : Control
 				: ours ? FriendlyColor : EnemyColor;
 			_icons.Add(new MinimapView.MapIcon { Texture = FlagIcon, World = b.Position, Color = color, Alpha = 1f });
 		}
+
+		if (map.Camp is { } camp)
+			_icons.Add(CampMark(camp));
 
 		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
 		{

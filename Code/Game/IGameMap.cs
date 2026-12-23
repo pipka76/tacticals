@@ -26,6 +26,8 @@ public interface IGameMap
     Vector2 WorldSize { get; }
     /// <summary>The players' bases, flagged on the level and on the minimap (BattleHud). Empty on maps without them.</summary>
     IReadOnlyList<TeamBase> Bases => System.Array.Empty<TeamBase>();
+    /// <summary>Where the villagers' camp is (Campsite), or null on maps without one.</summary>
+    Vector2? Camp => null;
     /// <summary>Folder of the music played while this level is on (MusicPlayer); null keeps the menu music.</summary>
     string MusicDir => null;
 }

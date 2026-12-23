@@ -121,7 +121,7 @@ public static class Minimap
                 var origin = block.GlobalPosition;
                 foreach (var bd in block.BiomeInfo)
                 {
-                    if (bd.Type == BiomeDataType.GROUND)
+                    if (!MapBlock.IsTree(bd.Type))
                         continue;
                     var world = origin + bd.LocalCoord;
                     int x = (int)Mathf.Floor(world.X / MapConstants.BLOCK_SIZE * s);

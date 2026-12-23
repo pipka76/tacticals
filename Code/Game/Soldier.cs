@@ -106,6 +106,52 @@ public partial class Soldier : MovableTeamEntity
 	/// <summary>Uniform blue of the model, for the blue team's parachute (whose own colour is a neutral grey).</summary>
 	private static readonly Color BlueTeamColor = new(0.093f, 0.18f, 0.397f);
 
+	/// <summary>Clothes of a villager not recruited yet.</summary>
+	private static readonly Color VillagerColor = new(0.45f, 0.33f, 0.18f);
+
+	/// <summary>
+	/// A villager of the camp (Campsite) nobody has recruited yet: a soldier of no team, who watches
+	/// but never fights. VillagerRecruitment gives him a team, and he is a soldier like any other.
+	/// </summary>
+	public bool IsVillager => _teamMembership == TeamMembership.NEUTRAL;
+
+	/// <summary>How far he is recruited, 0-1, and for whom. Server / offline only (VillagerRecruitment).</summary>
+	public float RecruitProgress { get; private set; }
+	public TeamMembership RecruitingTeam { get; private set; } = TeamMembership.NEUTRAL;
+	/// <summary>RecruitProgress in steps of 5 %, synchronized for the bar over him.</summary>
+	[Export]
+	public float NetRecruited { get; set; }
+	private const float RECRUITED_STEP = 0.05f;
+	private ProgressBar3D _recruitBar;
+
+	/// <summary>Server / offline: sets how far <paramref name="team"/> has recruited him.</summary>
+	public void SetRecruiting(TeamMembership team, float progress)
+	{
+		RecruitingTeam = team;
+		RecruitProgress = progress;
+		NetRecruited = Mathf.Ceil(progress / RECRUITED_STEP) * RECRUITED_STEP;
+	}
+
+	/// <summary>The bar over a villager being recruited; from synced state, so every peer that sees him shows it.</summary>
+	private void UpdateRecruitBar()
+	{
+		bool show = IsVillager && NetRecruited > 0f && !IsFogged && !IsInState(TeamEntityStates.TERMINATED);
+		if (!show)
+		{
+			_recruitBar?.QueueFree();
+			_recruitBar = null;
+			return;
+		}
+		if (_recruitBar == null)
+		{
+			_recruitBar = ProgressBar3D.Create(1.4f, 0.22f, new Color(1f, 0.9f, 0.35f));
+			AddChild(_recruitBar);
+			// In world metres: the soldier's root is scaled down.
+			_recruitBar.GlobalPosition = GlobalPosition + Vector3.Up * 2.2f;
+		}
+		_recruitBar.Value = NetRecruited;
+	}
+
 	public Soldier()
 	{
 		_maxPassengersCapacity = 0;
@@ -151,7 +197,10 @@ public partial class Soldier : MovableTeamEntity
 		{
 			case TeamMembership.RED: color = Colors.Red; break;
 			case TeamMembership.GREEN: color = Colors.Green; break;
+			case TeamMembership.NEUTRAL: color = VillagerColor; break;
 			default:
+				// Off with what he wore before (a recruited villager).
+				GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh").SetSurfaceOverrideMaterial(2, null);
 				TintTeamColour(GetNodeOrNull("Parachute"), BlueTeamColor);
 				return;
 		}
@@ -205,6 +254,7 @@ public partial class Soldier : MovableTeamEntity
 	{
         HandleAnimation();
 		UpdateSounds(delta);
+		UpdateRecruitBar();
 		if (IsInState(TeamEntityStates.TERMINATED))
 			return;
 
@@ -486,7 +536,8 @@ public partial class Soldier : MovableTeamEntity
 
 	private bool CheckForEnemies(double delta)
 	{
-		if (HoldFire)
+		// A villager is on nobody's side: to him everyone would be an enemy.
+		if (HoldFire || IsVillager)
 			return false;
         _awareT -= delta;
         if (_awareT <= 0.0)
@@ -1143,7 +1194,8 @@ public partial class Soldier : MovableTeamEntity
 		}
 		_stepLastPos = GlobalPosition;
 
-		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.PATROL))
+		// No radio in the camp.
+		if (!IsVillager && (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.PATROL)))
 		{
 			_radioT -= delta;
 			if (_radioT <= 0)

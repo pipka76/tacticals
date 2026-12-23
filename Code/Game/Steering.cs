@@ -14,6 +14,8 @@ public enum SteeringObstacle
 	BlockedCell,
 	/// <summary>Another unit on the ground (soldier, vehicle, gun, landed heli, crate, wreck), where it is about to be.</summary>
 	Unit,
+	/// <summary>A tent or the fire of the villagers' camp (Campsite).</summary>
+	Camp,
 }
 
 /// <summary>
@@ -41,19 +43,22 @@ public sealed class SteeringProfile
 		.Weigh(SteeringObstacle.Tree, 1f)
 		.Weigh(SteeringObstacle.BlockedCell, 1f)
 		// A little give: in a press of men he still edges on rather than freezing.
-		.Weigh(SteeringObstacle.Unit, 1f);
+		.Weigh(SteeringObstacle.Unit, 1f)
+		.Weigh(SteeringObstacle.Camp, 1f);
 
 	/// <summary>Tanks: drive through the forest (Forest.Crush), only go round what they can't cross.</summary>
 	public static readonly SteeringProfile Tank = new SteeringProfile { BodyRadius = 1.8f, Clearance = 1.5f, LookAhead = 11f }
 		.Weigh(SteeringObstacle.Tree, 0f)
 		.Weigh(SteeringObstacle.BlockedCell, 1f)
-		.Weigh(SteeringObstacle.Unit, 1f);
+		.Weigh(SteeringObstacle.Unit, 1f)
+		.Weigh(SteeringObstacle.Camp, 1f);
 
 	/// <summary>Artillery on the move: a wide carriage that can't push trees over.</summary>
 	public static readonly SteeringProfile Gun = new SteeringProfile { BodyRadius = 1.4f, Clearance = 1.2f, LookAhead = 9f }
 		.Weigh(SteeringObstacle.Tree, 1f)
 		.Weigh(SteeringObstacle.BlockedCell, 1f)
-		.Weigh(SteeringObstacle.Unit, 1f);
+		.Weigh(SteeringObstacle.Unit, 1f)
+		.Weigh(SteeringObstacle.Camp, 1f);
 }
 
 /// <summary>One unit's look around, handed to every <see cref="ISteeringSource"/>.</summary>
@@ -115,6 +120,7 @@ public sealed class ContextSteering
 		new TreeSteeringSource(),
 		new BlockedCellSteeringSource(),
 		new UnitSteeringSource(),
+		new CampSteeringSource(),
 	};
 
 	private readonly float[] _danger = new float[SLOTS];
@@ -281,6 +287,21 @@ public sealed class TreeSteeringSource : ISteeringSource
 			var p = tree.GlobalPosition;
 			ContextSteering.AddCircle(query, new Vector3(p.X, 0, p.Z), tree.TrunkRadius, danger);
 		}
+	}
+}
+
+/// <summary>The tents and the fire of the villagers' camp: each a circle (Campsite).</summary>
+public sealed class CampSteeringSource : ISteeringSource
+{
+	public SteeringObstacle Kind => SteeringObstacle.Camp;
+
+	public void AddDanger(in SteeringQuery query, float[] danger)
+	{
+		var camp = Campsite.Current;
+		if (camp == null)
+			return;
+		foreach (var (center, radius) in camp.Obstacles)
+			ContextSteering.AddCircle(query, center, radius, danger);
 	}
 }
 

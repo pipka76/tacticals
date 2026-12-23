@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using tacticals_api_server.Domain;
 using tacticals.Code.Game;
 using tacticals.Code.Maps;
@@ -21,7 +22,8 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 	private Label _status;
 	private Label _progress;
 	private Button _deployButton;
-	private TextureRect _minimap;
+	private MinimapView _minimap;
+	private MapBlock[][] _shownMap;
 	private ArmyGrid _armyGrid;
 	/// <summary>The army layout panel around the grid, shown once the map is here.</summary>
 	private Control _armyPanel;
@@ -38,7 +40,9 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		_status = GetNode<Label>("Left/InfoPanel/VBox/Status");
 		_progress = GetNode<Label>("Left/InfoPanel/VBox/Progress");
 		_deployButton = GetNode<Button>("Right/btnDeploy");
-		_minimap = GetNode<TextureRect>("Left/InfoPanel/VBox/MinimapFrame/Minimap");
+		_minimap = GetNode<MinimapView>("Left/InfoPanel/VBox/MinimapFrame/Minimap");
+		// Icons are placed by the size it has.
+		_minimap.Resized += DrawMapIcons;
 		_armyPanel = GetNode<Control>("Right/ArmyPanel");
 		_armyGrid = GetNode<ArmyGrid>("Right/ArmyPanel/VBox/ArmyGrid");
 		// Remembered for the next battle.
@@ -54,7 +58,8 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 	public void OnNavigateTo(NavigateContext context)
 	{
 		_retried = false;
-		_minimap.Texture = null;
+		_shownMap = null;
+		_minimap.Clear();
 		_deployButton.Disabled = true;
 		_progress.Text = string.Empty;
 		// Picked once the map is here (OnMapReceived).
@@ -93,6 +98,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		level.SpawnPlayer(spawn);
 		session.DemoArmyPicked = false;
 		level.SpawnArmy(TeamMembership.BLUE, spawn, army, () => $"DemoUnit{_demoUnitCounter++}");
+		level.SpawnVillagers(() => $"DemoUnit{_demoUnitCounter++}");
 		level.SetBases(new[] { new TeamBase(TeamMembership.BLUE, level.BaseFlagPoint(spawn)) });
 	}
 
@@ -161,10 +167,23 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		if (!this.Visible)
 			return;
 
-		_minimap.Texture = ImageTexture.CreateFromImage(Minimap.CreateImage(map));
+		_shownMap = map;
+		_minimap.SetMap(ImageTexture.CreateFromImage(Minimap.CreateImage(map)), Minimap.MapInset(map));
+		DrawMapIcons();
 		_deployButton.Disabled = false;
 		_armyPanel.Visible = true;
 		_status.Text = "Choose your army for this map, then Deploy.";
+	}
+
+	/// <summary>The villagers' camp on the map, so the army can be picked for getting there.</summary>
+	private void DrawMapIcons()
+	{
+		if (_shownMap == null)
+			return;
+		var icons = new List<MinimapView.MapIcon>();
+		if (Campsite.CenterOf(_shownMap) is { } camp)
+			icons.Add(BattleHud.Current.CampMark(camp));
+		_minimap.Draw(icons, new Vector2(_shownMap.Length, _shownMap[0].Length) * MapConstants.BLOCK_SIZE);
 	}
 
 	private void OnDeployProgress(int deployed, int expected)

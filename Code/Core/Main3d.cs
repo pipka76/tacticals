@@ -47,6 +47,7 @@ public partial class Main3d : Node
 		// Likewise: the server holds the start until everyone has loaded, and decides who won.
 		AddChild(new BattleReferee { Name = "BattleReferee" });
 		AddChild(new BaseCapture { Name = "BaseCapture" });
+		AddChild(new VillagerRecruitment { Name = "VillagerRecruitment" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{

@@ -28,6 +28,9 @@ namespace tacticals.Code.Maps
         public const float MOVE_FACTOR_MIN = 0.25f;    // hard floor, however much terrain stacks up
         public const float MOVE_FACTOR_RIVER = 0.4f;   // river block
 
+        /// <summary>The players' start corners sit this many blocks in from the map edges.</summary>
+        public const int SPAWN_INSET_BLOCKS = 10;
+
         /// <summary>Share of the forest heatmap's tree spots (one per BLOCK_SIZE / BIOMEHEATMAPSCALE) that get a tree.</summary>
         public const float FOREST_DENSITY = 0.5f;
         /// <summary>How far, at most, a tree stands off its spot on either axis (world units).</summary>

@@ -334,6 +334,7 @@ public partial class BattleNetwork : Node
 			SpawnArmy(slot, _deployed[peer]);
 			RpcId(peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 		}
+		((Plains)Main3d.Current.Map).SpawnVillagers(NextUnitName);
 		BattleReferee.Current.BeginStart(order.Select(peer => _slots[peer].Team).Distinct());
 	}
 

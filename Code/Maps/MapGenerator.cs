@@ -73,6 +73,8 @@ public class MapGenerator
         var heights = HeightmapGenerator.Generate(
             new Vector2I(_mapWidth * MapConstants.BIOMEHEATMAPSCALE, _mapHeight * MapConstants.BIOMEHEATMAPSCALE),
             (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE);
+        // Before the ground is laid: it levels its clearing.
+        var camp = Campsite.Place(heights, (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE, StartCorners(_mapWidth, _mapHeight));
         InitUsingHeightmap(mm, heights);
         //var river = GenerateRiver();
         //river.Draw(mm);
@@ -82,11 +84,27 @@ public class MapGenerator
         //forestMap.Load("res://Assets/UI/TreeMap.png");
 
         GenerateForest(mm, biomes);
+        Campsite.AddTo(mm, camp);
 
         // Everything that occupies ground is on the map by now - publish it to the flow field.
         RegisterObstacles(mm, mgr);
 
         return mm;
+    }
+
+    /// <summary>Where the players start on a map of this many blocks: its corners, opposite ones first.</summary>
+    public static Vector2[] StartCorners(int mapWidth, int mapHeight)
+    {
+        float width = mapWidth * MapConstants.BLOCK_SIZE;
+        float height = mapHeight * MapConstants.BLOCK_SIZE;
+        float inset = MapConstants.SPAWN_INSET_BLOCKS * MapConstants.BLOCK_SIZE;
+        return new[]
+        {
+            new Vector2(inset, inset),
+            new Vector2(width - inset, height - inset),
+            new Vector2(width - inset, inset),
+            new Vector2(inset, height - inset),
+        };
     }
 
     /// <summary>

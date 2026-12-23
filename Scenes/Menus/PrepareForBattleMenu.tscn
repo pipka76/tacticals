@@ -5,6 +5,8 @@
 [ext_resource type="PackedScene" uid="uid://kttxh47rk441" path="res://Scenes/Menus/ArmyGrid.tscn" id="2_grid"]
 [ext_resource type="Texture2D" path="res://Assets/UI/Menu/Arrow.svg" id="3_arrow"]
 
+[ext_resource type="PackedScene" uid="uid://d0bvq7bfrgiyw" path="res://Scenes/Menus/MinimapView.tscn" id="3_view"]
+
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
 bg_color = Color(0.894, 0.878, 0.839, 1)
 
@@ -48,10 +50,8 @@ custom_minimum_size = Vector2(0, 584)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
 
-[node name="Minimap" type="TextureRect" parent="Left/InfoPanel/VBox/MinimapFrame"]
+[node name="Minimap" parent="Left/InfoPanel/VBox/MinimapFrame" instance=ExtResource("3_view")]
 layout_mode = 2
-expand_mode = 1
-stretch_mode = 5
 
 [node name="Status" type="Label" parent="Left/InfoPanel/VBox"]
 layout_mode = 2

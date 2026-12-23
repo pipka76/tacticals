@@ -53,7 +53,15 @@ public partial class TeamEntity : CharacterBody3D
     public int NetTeam
     {
         get => (int)_teamMembership;
-        set => _teamMembership = (TeamMembership)value;
+        set
+        {
+            if (value == (int)_teamMembership)
+                return;
+            _teamMembership = (TeamMembership)value;
+            // A villager recruited (VillagerRecruitment) gets his team's uniform.
+            if (IsNodeReady())
+                ApplyTeamColor();
+        }
     }
 
     /// <summary>
@@ -62,7 +70,7 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     protected bool IsSimulated => Multiplayer.IsServer();
 
-    /// <summary>Tints the model in its team's colour. Called from _Ready, so set the team before adding the entity.</summary>
+    /// <summary>Tints the model in its team's colour. Called from _Ready and again when SetMembership or the server (NetTeam) changes the team.</summary>
     protected virtual void ApplyTeamColor()
     {
     }
@@ -74,6 +82,8 @@ public partial class TeamEntity : CharacterBody3D
             Owner = team;
         if (enemyTeam)
             AddToGroup(EntityGroup.ENEMY);
+        if (IsNodeReady())
+            ApplyTeamColor();
     }
     
     public void EnqueueState(TeamEntityStates state, object arg = null, bool cleanFirst = false)

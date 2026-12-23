@@ -108,8 +108,6 @@ public partial class Plains : Node3D, IGameMap
 		return _spawner.Spawn(data) as BuildSite;
 	}
 
-	/// <summary>Start corners sit this many blocks in from the map edges.</summary>
-	private const int SPAWN_INSET_BLOCKS = 10;
 	private const float SOLDIER_SPACING = 2f;
 	private const float VEHICLE_SPACING = 10f;
 	/// <summary>Vehicles park this far from the soldiers, towards the middle of the map.</summary>
@@ -209,16 +207,7 @@ public partial class Plains : Node3D, IGameMap
 	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
 	public Vector2 SpawnPoint(int index)
 	{
-		float width = _map.Length * MapConstants.BLOCK_SIZE;
-		float height = _map[0].Length * MapConstants.BLOCK_SIZE;
-		float inset = SPAWN_INSET_BLOCKS * MapConstants.BLOCK_SIZE;
-		var corners = new[]
-		{
-			new Vector2(inset, inset),
-			new Vector2(width - inset, height - inset),
-			new Vector2(width - inset, inset),
-			new Vector2(inset, height - inset),
-		};
+		var corners = MapGenerator.StartCorners(_map.Length, _map[0].Length);
 		return NearestPassable(corners[index % corners.Length]);
 	}
 
@@ -300,6 +289,35 @@ public partial class Plains : Node3D, IGameMap
 			GD.Print($"Plains: {army.MotoBikeCount} motorbikes and {army.TruckCount} trucks skipped - no such units yet");
 
 		GD.Print($"Plains: spawned {army.SoldierCount} soldiers, {vehicles.Count} vehicles and {crates.Count} crates for {team}");
+	}
+
+	private const int VILLAGERS = 6;
+	/// <summary>How far from the campfire they stand (between it and the tents), and by how much that varies.</summary>
+	private const float VILLAGER_DISTANCE = 4.2f;
+	private const float VILLAGER_SCATTER = 0.8f;
+	private Campsite _camp;
+
+	public Vector2? Camp => _camp?.Center;
+
+	/// <summary>
+	/// Game server / offline, once per battle: the villagers round their campfire, neutral soldiers
+	/// whoever gets to them can recruit (VillagerRecruitment).
+	/// </summary>
+	public void SpawnVillagers(Func<string> nextName)
+	{
+		if (_camp == null)
+			return;
+		float turn = Random.Shared.NextSingle() * Mathf.Tau;
+		for (int i = 0; i < VILLAGERS; i++)
+		{
+			var outward = Vector2.FromAngle(turn + Mathf.Tau * i / VILLAGERS);
+			float distance = VILLAGER_DISTANCE + (Random.Shared.NextSingle() * 2f - 1f) * VILLAGER_SCATTER;
+			var villager = SpawnNetworkUnit(UNIT_SOLDIER, TeamMembership.NEUTRAL, _camp.Center + outward * distance, nextName());
+			// Facing the fire (forward is -Z).
+			if (villager != null)
+				villager.Rotation = new Vector3(0, Mathf.Atan2(outward.X, outward.Y), 0);
+		}
+		GD.Print($"Plains: {VILLAGERS} villagers camp at {_camp.Center}");
 	}
 
 	/// <summary>The spawner's custom spawn: runs on the server and, from the same data, on every player.</summary>
@@ -581,6 +599,10 @@ public partial class Plains : Node3D, IGameMap
 				}
 			}
 		}
+
+		_camp = Campsite.Create(map, GetTerrainHeight);
+		if (_camp != null)
+			AddChild(_camp);
 
 		var grass = BuildGrass(grassInstances);
 		if (grass != null)

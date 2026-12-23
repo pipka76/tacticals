@@ -13,8 +13,13 @@ public class MapBlock
         TREEC4,
         TREEC5,
         TREEC6,
-        GROUND
+        GROUND,
+        /// <summary>The villagers' camp (Campsite). New kinds go last: maps are sent with the numbers.</summary>
+        CAMPFIRE,
+        TENT
     }
+
+    public static bool IsTree(BiomeDataType type) => type <= BiomeDataType.TREEC6;
 
     public class BiomeData
     {
