@@ -165,7 +165,10 @@ public partial class BattleNetwork : Node
 		SetLoadingTimeout(peerId, true);
 		var identity = ServerAuth.Current?.GetIdentity(peerId);
 		if (identity != null)
+		{
+			DropOtherConnections(peerId, identity.ProfileId);
 			_peerProfiles[peerId] = identity.ProfileId;
+		}
 
 		RpcId(peerId, nameof(ReceiveMap), _packedMap);
 
@@ -190,6 +193,29 @@ public partial class BattleNetwork : Node
 		RpcId(peerId, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 	}
 
+	/// <summary>
+	/// One connection per player, the newest: the API gives a player as many join tickets as they ask
+	/// for, and each connection would otherwise bring its own army. The old one is forgotten at once,
+	/// so its disconnecting doesn't count as the player leaving.
+	/// </summary>
+	private void DropOtherConnections(long peerId, Guid profileId)
+	{
+		foreach (var old in _peerProfiles.Where(p => p.Value == profileId && p.Key != peerId).Select(p => p.Key).ToList())
+		{
+			GD.Print($"BattleNetwork: peer {old} dropped, the player is back as peer {peerId}");
+			_peerProfiles.Remove(old);
+			_deployed.Remove(old);
+			_slots.Remove(old);
+			Kick(old);
+		}
+	}
+
+	/// <summary>
+	/// Through the ENet peer, not SceneMultiplayer.DisconnectPeer: that one forgets the peer first and
+	/// never raises PeerDisconnected for it.
+	/// </summary>
+	private void Kick(long peerId) => Multiplayer.MultiplayerPeer.DisconnectPeer((int)peerId);
+
 	private void OnPeerDisconnected(long peerId)
 	{
 		// A player who left during PrepareForBattle no longer holds the others up.
@@ -213,13 +239,44 @@ public partial class BattleNetwork : Node
 			return;
 
 		var peerId = Multiplayer.GetRemoteSenderId();
-		var army = JsonSerializer.Deserialize<ArmySetup>(armySetup);
-		_deployed[peerId] = army;
+		// A connection just dropped (DropOtherConnections) may still have this on its way.
+		if (ServerApi.IsConfigured && !_peerProfiles.ContainsKey(peerId))
+			return;
+
 		var name = ServerAuth.Current?.GetIdentity(peerId)?.Name ?? peerId.ToString();
+		var army = ParseArmy(armySetup, out var violation);
+		if (army == null)
+		{
+			// Our own client can't send this. Out, so the others don't wait for them.
+			GD.PrintErr($"BattleNetwork: {name} kicked, army not allowed: {violation}");
+			_deployed.Remove(peerId);
+			Kick(peerId);
+			return;
+		}
+
+		_deployed[peerId] = army;
 		GD.Print($"BattleNetwork: {name} deployed {armySetup}");
 
 		BroadcastProgress();
 		CheckAllDeployed();
+	}
+
+	/// <summary>The army a player sent, or null and why if it can't be read or is over ArmyLimits.</summary>
+	private static ArmySetup ParseArmy(string json, out string violation)
+	{
+		ArmySetup army;
+		try
+		{
+			army = JsonSerializer.Deserialize<ArmySetup>(json);
+		}
+		catch (JsonException)
+		{
+			violation = "unreadable";
+			return null;
+		}
+
+		violation = ArmyLimits.Violation(army);
+		return violation == null ? army : null;
 	}
 
 	private (int Deployed, int Expected) GetProgress()

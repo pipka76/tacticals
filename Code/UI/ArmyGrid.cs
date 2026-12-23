@@ -12,26 +12,26 @@ using tacticals.Code.Game;
 /// </summary>
 public partial class ArmyGrid : VBoxContainer
 {
-    private const int ARMY_GRID_ROWS = 3;
-    private const int ARMY_GRID_COLS = 10;
+    private const int ARMY_GRID_ROWS = ArmyLimits.GRID_ROWS;
+    private const int ARMY_GRID_COLS = ArmyLimits.GRID_COLS;
 
     // Low byte is the number of grid cells the unit takes: 1 = 1x1, 2 = 2x1, 4 = 2x2.
     // The values are what saved layouts carry: never renumber them.
     private enum UnitType
     {
         NONE = 0,
-        SOLDIER = 0x0101,
-        TANK = 0x0204,
+        SOLDIER = 0x0100 | ArmyLimits.SOLDIER_CELLS,
+        TANK = 0x0200 | ArmyLimits.TANK_CELLS,
         MOTORCYCLE = 0x0302,
         TRUCK = 0x0404,
-        HELICOPTER = 0x0502,
-        ARTILERY = 0x0604,
+        HELICOPTER = 0x0500 | ArmyLimits.HELI_CELLS,
+        ARTILERY = 0x0600 | ArmyLimits.ARTILLERY_CELLS,
         TRASH = 0x0700,
-        CRATE_TOWER = 0x0801,
-        CRATE_TURRET = 0x0901,
-        CRATE_GRENADES = 0x0A01,
-        CRATE_SANDBAGS = 0x0B01,
-        CRATE_TRENCH = 0x0C01,
+        CRATE_TOWER = 0x0800 | ArmyLimits.CRATE_CELLS,
+        CRATE_TURRET = 0x0900 | ArmyLimits.CRATE_CELLS,
+        CRATE_GRENADES = 0x0A00 | ArmyLimits.CRATE_CELLS,
+        CRATE_SANDBAGS = 0x0B00 | ArmyLimits.CRATE_CELLS,
+        CRATE_TRENCH = 0x0C00 | ArmyLimits.CRATE_CELLS,
     }
 
     /// <summary>One entry of the catalog: what it places, its name and its in-game icon.</summary>
