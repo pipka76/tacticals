@@ -11,7 +11,7 @@ using tacticals.Code.Game;
 /// one of its soldiers died, and the enemies its team spotted (Spotting): red while in sight,
 /// half-faded where last seen, a red skull where it saw one die or killed it - and its own empty
 /// vehicles in faded blue where it believes they stand. Under them all, a flag on our own base
-/// (IGameMap.Bases; the enemy's bases are not shown).
+/// (IGameMap.Bases), blinking while it is being captured, and on each enemy base our units have seen.
 /// Icons of a kind that overlap are drawn as one with a count (MinimapView); on the big map they
 /// can be clicked or boxed to select, and Space / P + click give move / patrol orders (Player).
 /// At the bottom in the middle sits the command palette (CommandPalette) while units are selected
@@ -34,7 +34,7 @@ public partial class BattleHud : Control
 	[Export] public Texture2D SkullIcon;
 	/// <summary>Badge beside a soldier of ours coming down under a parachute, on the maps and over him.</summary>
 	[Export] public Texture2D ParachuteIcon;
-	/// <summary>Our own base (IGameMap.Bases), in FriendlyColor - under everything else.</summary>
+	/// <summary>A base (IGameMap.Bases): ours in FriendlyColor, a found enemy one in EnemyColor - under everything else.</summary>
 	[Export] public Texture2D FlagIcon;
 	[ExportGroup("Command palette")]
 	[Export] public Texture2D MoveIcon;
@@ -66,6 +66,11 @@ public partial class BattleHud : Control
 	private Control _bigMap;
 	private MinimapView _bigMapView;
 	private TeamMembership? _team;
+	/// <summary>The local player's team, while in a level.</summary>
+	public TeamMembership? Team => _team;
+	/// <summary>Enemy bases our units have had in view, by position: they stay on the map.</summary>
+	private readonly HashSet<Vector2> _foundBases = new();
+	private const ulong BASE_BLINK_MS = 400;
 	private readonly OverheadIcons _overhead = new();
 	/// <summary>When each dead soldier was first seen dead (msec), by instance id.</summary>
 	private readonly Dictionary<ulong, ulong> _deaths = new();
@@ -260,6 +265,7 @@ public partial class BattleHud : Control
 		SetMapOpen(false);
 		_team = null;
 		_deaths.Clear();
+		_foundBases.Clear();
 		_overhead.Clear();
 		_cornerMap.Clear();
 		_bigMapView.Clear();
@@ -291,10 +297,23 @@ public partial class BattleHud : Control
 		if (!_team.HasValue || map == null)
 			return;
 
-		// Only our own base: the enemy's has to be found on the battlefield.
-		foreach (var b in map.Bases)
-			if (b.Team == _team.Value)
-				_icons.Add(new MinimapView.MapIcon { Texture = FlagIcon, World = b.Position, Color = FriendlyColor, Alpha = 1f });
+		// The enemy's bases have to be found on the battlefield first.
+		for (int i = 0; i < map.Bases.Count; i++)
+		{
+			var b = map.Bases[i];
+			bool ours = b.Team == _team.Value;
+			if (!ours && FogOfWar.Current?.IsSeen(b.Position) == true)
+				_foundBases.Add(b.Position);
+			if (!ours && !_foundBases.Contains(b.Position))
+				continue;
+
+			var state = BaseCapture.Current.Of(i).State;
+			bool attacked = ours && state is BaseCapture.State.Capturing or BaseCapture.State.Held;
+			var color = state == BaseCapture.State.Captured ? DisabledColor
+				: attacked && Time.GetTicksMsec() / BASE_BLINK_MS % 2 == 0 ? EnemyColor
+				: ours ? FriendlyColor : EnemyColor;
+			_icons.Add(new MinimapView.MapIcon { Texture = FlagIcon, World = b.Position, Color = color, Alpha = 1f });
+		}
 
 		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
 		{

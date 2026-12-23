@@ -3,6 +3,12 @@
 [ext_resource type="Theme" path="res://Assets/UI/Theme/FieldTabs.tres" id="1_theme"]
 [ext_resource type="Script" path="res://Code/UI/BattleOverlay.cs" id="2_overlay"]
 
+[sub_resource type="StyleBoxFlat" id="Bar_back"]
+bg_color = Color(0.12, 0.16, 0.12, 0.25)
+
+[sub_resource type="StyleBoxFlat" id="Bar_fill"]
+bg_color = Color(0.31, 0.43, 0.23, 1)
+
 [node name="BattleOverlay" type="Control"]
 visible = false
 layout_mode = 3
@@ -29,6 +35,38 @@ theme_type_variation = &"GlassPanel"
 [node name="Text" type="Label" parent="Banner"]
 layout_mode = 2
 horizontal_alignment = 1
+
+[node name="Capture" type="PanelContainer" parent="."]
+visible = false
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -210.0
+offset_top = 48.0
+offset_right = 210.0
+offset_bottom = 48.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_type_variation = &"GlassPanel"
+
+[node name="VBox" type="VBoxContainer" parent="Capture"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="Text" type="Label" parent="Capture/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="Bar" type="ProgressBar" parent="Capture/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("Bar_back")
+theme_override_styles/fill = SubResource("Bar_fill")
+show_percentage = false
 
 [node name="Result" type="ColorRect" parent="."]
 visible = false

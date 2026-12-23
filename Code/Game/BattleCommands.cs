@@ -265,7 +265,8 @@ public partial class BattleCommands : Node
 
 		var sender = Multiplayer.GetRemoteSenderId();
 		if (BattleNetwork.Current != null && BattleNetwork.Current.TryGetTeam(sender, out team))
-			return true;
+			// A team whose base fell may still have soldiers, but nobody commands them any more.
+			return BattleReferee.Current?.IsOut(team) != true;
 
 		GD.PrintErr($"BattleCommands: order from peer {sender}, who has no team - ignored");
 		return false;

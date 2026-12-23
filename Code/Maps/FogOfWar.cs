@@ -80,6 +80,13 @@ public partial class FogOfWar : Node3D
 
     public void SetTeam(TeamMembership team) => Team = team;
 
+    /// <summary>Whether the team has this spot in view right now (or stands right by it).</summary>
+    public bool IsSeen(Vector2 at)
+    {
+        int x = (int)(at.X / CELL), y = (int)(at.Y / CELL);
+        return x >= 0 && y >= 0 && x < _width && y < _height && _seen[y * _width + x];
+    }
+
     public override void _Ready()
     {
         Current = this;

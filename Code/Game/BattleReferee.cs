@@ -12,7 +12,8 @@ using tacticals.Code.Game;
 /// level (a faster machine must not get a head start), then a short countdown. A player who takes
 /// longer than LOAD_TIMEOUT doesn't hold the others up any more.
 /// End: a team is out once it has no living soldier (vehicles don't count, they are nothing without
-/// a crew) or all its players have been gone for RECONNECT_GRACE. The last team left wins; if the
+/// a crew), its base has been captured (BaseCapture) or all its players have been gone for
+/// RECONNECT_GRACE. Soldiers it still has stay and defend themselves, but take no orders. The last team left wins; if the
 /// last ones go together it is a draw. The result goes to the players and, through
 /// ServerLifecycle.FinishBattle, to the API. A battle only one team began is never decided.
 ///
@@ -39,6 +40,14 @@ public partial class BattleReferee : Node
 		Draw,
 	}
 
+	/// <summary>Why a team is out.</summary>
+	public enum OutReason
+	{
+		NoSoldiers,
+		BaseCaptured,
+		PlayersLeft,
+	}
+
 	private const double LOAD_TIMEOUT = 90;
 	private const int COUNTDOWN_SECONDS = 3;
 	private const double RECONNECT_GRACE = 60;
@@ -52,8 +61,8 @@ public partial class BattleReferee : Node
 	public event Action<int, int, int> StartProgress;
 	/// <summary>Client: the battle is on, orders count from now.</summary>
 	public event Action Started;
-	/// <summary>Client: our team's result, and who won (NEUTRAL: nobody, or not decided yet).</summary>
-	public event Action<Outcome, TeamMembership> ResultReceived;
+	/// <summary>Client: our team's result, who won (NEUTRAL: nobody, or not decided yet) and, unless we won, why we are out.</summary>
+	public event Action<Outcome, TeamMembership, OutReason> ResultReceived;
 
 	public Phase CurrentPhase { get; private set; } = Phase.None;
 
@@ -63,7 +72,7 @@ public partial class BattleReferee : Node
 	// Server state.
 	/// <summary>Teams that began the battle and are still in it, and for how long all their players have been gone.</summary>
 	private readonly Dictionary<TeamMembership, double> _standing = new();
-	private readonly HashSet<TeamMembership> _out = new();
+	private readonly Dictionary<TeamMembership, OutReason> _out = new();
 	private bool _contested;
 	private double _phaseTime;
 	private double _checkT;
@@ -75,6 +84,12 @@ public partial class BattleReferee : Node
 	{
 		Current = this;
 	}
+
+	/// <summary>Server: the team began the battle and isn't out.</summary>
+	public bool IsStanding(TeamMembership team) => _standing.ContainsKey(team);
+
+	/// <summary>Server: the team began the battle and has lost it.</summary>
+	public bool IsOut(TeamMembership team) => _out.ContainsKey(team);
 
 	#region Server
 
@@ -88,6 +103,7 @@ public partial class BattleReferee : Node
 		_contested = _standing.Count > 1;
 		_countdown = null;
 		_sentProgress = default;
+		BaseCapture.Current.Reset();
 		SetPhase(Phase.Starting);
 	}
 
@@ -96,8 +112,8 @@ public partial class BattleReferee : Node
 	{
 		if (CurrentPhase == Phase.Starting)
 			_sentProgress = default; // Told again to everyone, this one included.
-		else if (_out.Contains(team))
-			RpcId(peer, nameof(ReceiveResult), (int)Outcome.Defeat, (int)TeamMembership.NEUTRAL);
+		else if (_out.TryGetValue(team, out var reason))
+			RpcId(peer, nameof(ReceiveResult), (int)Outcome.Defeat, (int)TeamMembership.NEUTRAL, (int)reason);
 		else if (CurrentPhase == Phase.Running)
 			RpcId(peer, nameof(ReceiveStarted));
 	}
@@ -163,19 +179,24 @@ public partial class BattleReferee : Node
 			_standing[team] = BattleNetwork.Current.HasPlayer(team) ? 0 : _standing[team] + passed;
 			// Those inside a vehicle, tower or trench are still among the entities, with their team.
 			bool alive = map.GetEntities(team).Any(e => e is Soldier && !e.IsInState(TeamEntityStates.TERMINATED));
-			if (alive && _standing[team] < RECONNECT_GRACE)
+			OutReason reason;
+			if (!alive)
+				reason = OutReason.NoSoldiers;
+			else if (BaseCapture.Current.HasLostBase(team))
+				reason = OutReason.BaseCaptured;
+			else if (_standing[team] >= RECONNECT_GRACE)
+				reason = OutReason.PlayersLeft;
+			else
 				continue;
-			GD.Print($"BattleReferee: {team} is out ({(alive ? "its players left" : "no soldiers left")})");
+			GD.Print($"BattleReferee: {team} is out ({reason})");
 			fallen.Add(team);
+			_out[team] = reason;
 		}
 		if (fallen.Count == 0)
 			return;
 
 		foreach (var team in fallen)
-		{
 			_standing.Remove(team);
-			_out.Add(team);
-		}
 
 		if (_standing.Count > 1)
 		{
@@ -199,7 +220,7 @@ public partial class BattleReferee : Node
 
 		foreach (var team in _standing.Keys)
 			SendResult(team, Outcome.Victory, winner);
-		foreach (var team in _out)
+		foreach (var team in _out.Keys)
 			SendResult(team, draw && lastFallen.Contains(team) ? Outcome.Draw : Outcome.Defeat, winner);
 
 		var statistics = JsonSerializer.Serialize(new
@@ -215,7 +236,7 @@ public partial class BattleReferee : Node
 	{
 		foreach (var (peer, peerTeam) in BattleNetwork.Current.ReadyPlayers())
 			if (peerTeam == team)
-				RpcId(peer, nameof(ReceiveResult), (int)outcome, (int)winner);
+				RpcId(peer, nameof(ReceiveResult), (int)outcome, (int)winner, (int)_out.GetValueOrDefault(team));
 	}
 
 	#endregion
@@ -225,12 +246,17 @@ public partial class BattleReferee : Node
 	/// <summary>Client: our level is up; the server says when the battle starts.</summary>
 	public void WaitForStart()
 	{
+		BaseCapture.Current.Reset();
 		SetPhase(Phase.Starting);
 		StartProgress?.Invoke(0, 0, 0);
 	}
 
 	/// <summary>Client: out of the battle.</summary>
-	public void Reset() => SetPhase(Phase.None);
+	public void Reset()
+	{
+		BaseCapture.Current.Reset();
+		SetPhase(Phase.None);
+	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority)]
 	private void ReceiveStartProgress(int ready, int expected, int seconds)
@@ -249,14 +275,14 @@ public partial class BattleReferee : Node
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority)]
-	private void ReceiveResult(int outcome, int winner)
+	private void ReceiveResult(int outcome, int winner, int reason)
 	{
 		// Comes twice to a team that went out before the end: its defeat, then who won.
 		if (CurrentPhase == Phase.None)
 			return;
 		SetPhase(Phase.Over);
 		GD.Print($"BattleReferee: {(Outcome)outcome}, winner {(TeamMembership)winner}");
-		ResultReceived?.Invoke((Outcome)outcome, (TeamMembership)winner);
+		ResultReceived?.Invoke((Outcome)outcome, (TeamMembership)winner, (OutReason)reason);
 	}
 
 	#endregion

@@ -153,8 +153,57 @@ public partial class Plains : Node3D, IGameMap
 			AddChild(flag);
 			flag.Position = new Vector3(b.Position.X, GetTerrainHeight(b.Position), b.Position.Y);
 			Soldier.TintTeamColour(flag, Soldier.TeamColor(b.Team));
+			// Captured in a network battle only (BaseCapture): elsewhere the zone would mean nothing.
+			if (Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer)
+				flag.AddChild(CaptureZone(Soldier.TeamColor(b.Team)));
 			_flags.Add(flag);
+			if (BaseCapture.Current.Of(_flags.Count - 1).State == BaseCapture.State.Captured)
+				ShowBaseCaptured(_flags.Count - 1);
 		}
+	}
+
+	/// <summary>A fallen base: its flag and zone turn grey. Nobody's colour, as nobody gains it.</summary>
+	public void ShowBaseCaptured(int index)
+	{
+		if (index >= _flags.Count)
+			return;
+		Soldier.TintTeamColour(_flags[index], CAPTURED_COLOR);
+		if (_flags[index].GetNodeOrNull<Decal>(CAPTURE_ZONE) is { } zone)
+			zone.Modulate = CAPTURED_COLOR;
+	}
+
+	private const string CAPTURE_ZONE = "CaptureZone";
+	/// <summary>Extra render layer of the ground blocks alone, for decals that must not paint trees and units.</summary>
+	private const uint GROUND_RENDER_LAYER = 1u << 9;
+	private static readonly Color CAPTURED_COLOR = new(0.5f, 0.5f, 0.5f);
+
+	/// <summary>The ring on the ground round a base's flag within which soldiers capture it.</summary>
+	private static Decal CaptureZone(Color color)
+	{
+		const float edge = 0.97f;
+		var gradient = new Gradient
+		{
+			InterpolationMode = Gradient.InterpolationModeEnum.Constant,
+			Offsets = new[] { 0f, edge, 1f },
+			Colors = new[] { new Color(1f, 1f, 1f, 0.06f), new Color(1f, 1f, 1f, 0.9f), new Color(1f, 1f, 1f, 0f) },
+		};
+		return new Decal
+		{
+			Name = CAPTURE_ZONE,
+			TextureAlbedo = new GradientTexture2D
+			{
+				Gradient = gradient,
+				Width = 512,
+				Height = 512,
+				Fill = GradientTexture2D.FillEnum.Radial,
+				FillFrom = new Vector2(0.5f, 0.5f),
+				FillTo = new Vector2(1f, 0.5f),
+			},
+			Modulate = color,
+			CullMask = GROUND_RENDER_LAYER,
+			// Tall enough for the slopes in it.
+			Size = new Vector3(BaseCapture.ZONE_RADIUS * 2f, 40f, BaseCapture.ZONE_RADIUS * 2f),
+		};
 	}
 
 	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
@@ -767,6 +816,7 @@ public partial class Plains : Node3D, IGameMap
 		var mesh = st.Commit();
 
 		var terrain = new MeshInstance3D();
+		terrain.Layers |= GROUND_RENDER_LAYER;
 		terrain.Mesh = mesh;
 		terrain.CreateConvexCollision();
 

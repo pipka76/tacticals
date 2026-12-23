@@ -30,14 +30,17 @@ public partial class BattleNetwork : Node
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
 	private const int MAP_SIZE = 100;
 	public const string SYNCHRONIZER = "ServerSynchronizer";
-	// Building the level blocks a client's main thread for ~10s, and ENet drops a peer that hasn't
+	// Building the level and drawing its first frame block a client's main thread for ~10s, much longer
+	// on a slow machine (as long as BattleReferee.LOAD_TIMEOUT waits for it), and ENet drops a peer that hasn't
 	// acknowledged for 5s by default - so until the level is up both sides wait longer for each
 	// other. Then back to ENet's defaults, so a server that dies mid-battle is noticed quickly.
 	private const int ENET_TIMEOUT_LIMIT = 32;
-	private const int ENET_LOADING_TIMEOUT_MIN_MS = 30000;
-	private const int ENET_LOADING_TIMEOUT_MAX_MS = 60000;
+	private const int ENET_LOADING_TIMEOUT_MIN_MS = 90000;
+	private const int ENET_LOADING_TIMEOUT_MAX_MS = 120000;
 	private const int ENET_TIMEOUT_MIN_MS = 5000;
 	private const int ENET_TIMEOUT_MAX_MS = 30000;
+	/// <summary>Frames of the new level a client gets through before it says it is ready.</summary>
+	private const int LEVEL_READY_FRAMES = 3;
 
 	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN };
 
@@ -86,6 +89,9 @@ public partial class BattleNetwork : Node
 	private int _unitCounter;
 	// Server: every base handed out with a slot, in order; a reconnecting player keeps theirs.
 	private readonly List<TeamBase> _hostBases = new();
+
+	/// <summary>Server: every player's base, in the order the players have them (IGameMap.Bases).</summary>
+	public IReadOnlyList<TeamBase> HostBases => _hostBases;
 
 	public override void _Ready()
 	{
@@ -471,6 +477,23 @@ public partial class BattleNetwork : Node
 		// No orders until everyone has the level.
 		BattleReferee.Current.WaitForStart();
 		GD.Print($"BattleNetwork: battle begins, playing {(TeamMembership)team} from {spawn}");
+
+		SendLevelReady();
+	}
+
+	/// <summary>
+	/// Client: tells the server we have the level, once it is really on screen. The first frame of a new
+	/// level can take seconds more (shaders, buffers); answered before it, the server would go back to its
+	/// short timeout and drop a slow machine, and count it as ready while it still shows nothing.
+	/// </summary>
+	private async void SendLevelReady()
+	{
+		var level = Main3d.Current.Map;
+		for (int i = 0; i < LEVEL_READY_FRAMES; i++)
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		// Left, or lost the server, meanwhile.
+		if (!_inBattle || Main3d.Current.Map != level)
+			return;
 
 		// Now the units have somewhere to go.
 		SetLoadingTimeout(1, false);
