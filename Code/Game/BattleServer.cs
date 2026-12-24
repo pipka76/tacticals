@@ -102,6 +102,41 @@ public partial class BattleServer : Node
 		}
 	}
 
+	/// <summary>Owner only: adds a bot to a battle that hasn't started. Null when it worked, else why not.</summary>
+	public async Task<string> AddBot(Guid id)
+	{
+		try
+		{
+			var result = await _serverApi.PutAsync($"battle/addbot?id={id}", null);
+			return result.StatusCode switch
+			{
+				HttpStatusCode.OK => null,
+				HttpStatusCode.Conflict => "The battle is full.",
+				_ => "Bots aren't available on this server.",
+			};
+		}
+		catch (Exception e)
+		{
+			GD.Print($"AddBot: {e.Message}");
+			return "Adding a bot failed.";
+		}
+	}
+
+	/// <summary>Owner only: takes a bot out of a battle that hasn't started.</summary>
+	public async Task<bool> RemoveBot(Guid id, Guid botId)
+	{
+		try
+		{
+			var result = await _serverApi.PutAsync($"battle/removebot?id={id}&botId={botId}", null);
+			return result.StatusCode == HttpStatusCode.OK;
+		}
+		catch (Exception e)
+		{
+			GD.Print($"RemoveBot: {e.Message}");
+			return false;
+		}
+	}
+
 	/// <summary>
 	/// Owner only, once everyone is ready: launches the game server. Returns where to connect
 	/// plus our join ticket, or null on failure.

@@ -67,6 +67,8 @@ public partial class Main3d : Node
 			GD.Print($"Automatically starting dedicated server on port {port}");
 			AddChild(new ServerLifecycle());
 			AddChild(new ServerAuth());
+			// Plays the battle's bots, if it has any.
+			AddChild(new BotClient { Name = "BotClient" });
 			// Generates the map before "Server Started!", so it's ready when the first player connects.
 			BattleNetwork.Current.StartHosting();
 			CallDeferred(nameof(StartServer), port);

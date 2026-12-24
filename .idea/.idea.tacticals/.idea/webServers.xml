@@ -9,6 +9,13 @@
           </advancedOptions>
         </fileTransfer>
       </webServer>
+      <webServer id="73aed49b-c193-4bda-99e1-d6ea53bb78f1" name="HomeUbuntu2" url="">
+        <fileTransfer rootFolder="/home/jirka/tacticals-bot-server" accessType="SFTP" host="tacticals.neurodot.eu" port="22" sshConfigId="e312a9d7-5962-4e2c-acde-6aa126ec9ee7" sshConfig="jirka@tacticals.neurodot.eu:22 agent" authAgent="true">
+          <advancedOptions>
+            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" />
+          </advancedOptions>
+        </fileTransfer>
+      </webServer>
     </option>
   </component>
 </project>

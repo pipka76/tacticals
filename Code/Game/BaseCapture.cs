@@ -46,6 +46,8 @@ public partial class BaseCapture : Node
 	private readonly Dictionary<long, (int[] States, int[] Percents)> _sent = new();
 	/// <summary>Server: the teams that know a fallen base has fallen, by base.</summary>
 	private readonly Dictionary<int, HashSet<TeamMembership>> _knowFallen = new();
+	/// <summary>Server: the teams with a soldier capturing each base, as of the last tick.</summary>
+	private HashSet<TeamMembership>[] _capturing = Array.Empty<HashSet<TeamMembership>>();
 	private double _tick;
 
 	public override void _Ready()
@@ -59,6 +61,7 @@ public partial class BaseCapture : Node
 		_bases.Clear();
 		_sent.Clear();
 		_knowFallen.Clear();
+		_capturing = Array.Empty<HashSet<TeamMembership>>();
 		_tick = 0;
 	}
 
@@ -137,8 +140,9 @@ public partial class BaseCapture : Node
 			}
 		}
 
+		_capturing = capturing;
 		foreach (var (peer, team) in BattleNetwork.Current.ReadyPlayers())
-			Tell(peer, team, bases, capturing);
+			Tell(peer, team, bases);
 	}
 
 	private static (State, float) Advance(float progress, int attackers, bool defended, float passed)
@@ -179,18 +183,23 @@ public partial class BaseCapture : Node
 		return result;
 	}
 
-	private void Tell(long peer, TeamMembership team, IReadOnlyList<TeamBase> bases, HashSet<TeamMembership>[] capturing)
+	/// <summary>Server: what <paramref name="team"/> may know of a base's capture; Quiet when it knows of none.</summary>
+	public (State State, float Progress) KnownTo(TeamMembership team, int index)
+	{
+		var capture = Of(index);
+		bool knows = capture.State == State.Captured
+			? _knowFallen.TryGetValue(index, out var know) && know.Contains(team)
+			: BattleNetwork.Current.HostBases[index].Team == team || (index < _capturing.Length && _capturing[index].Contains(team));
+		return knows ? capture : default;
+	}
+
+	private void Tell(long peer, TeamMembership team, IReadOnlyList<TeamBase> bases)
 	{
 		var states = new int[bases.Count];
 		var percents = new int[bases.Count];
 		for (int i = 0; i < bases.Count; i++)
 		{
-			var (state, progress) = _bases[i];
-			bool knows = state == State.Captured
-				? _knowFallen[i].Contains(team)
-				: bases[i].Team == team || capturing[i].Contains(team);
-			if (!knows)
-				continue;
+			var (state, progress) = KnownTo(team, i);
 			states[i] = (int)state;
 			percents[i] = (int)(progress * 100f);
 		}

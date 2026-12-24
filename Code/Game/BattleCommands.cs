@@ -2,6 +2,7 @@ using Godot;
 using System.Collections.Generic;
 using System.Linq;
 using tacticals.Code.Game;
+using tacticals_api_server.Domain.Bots;
 
 /// <summary>
 /// The player's orders to their units. Offline (and on the game server) an order is carried out
@@ -288,6 +289,70 @@ public partial class BattleCommands : Node
 		GD.PrintErr($"BattleCommands: order from peer {sender}, who has no team - ignored");
 		return false;
 	}
+
+	#endregion
+
+	#region Bots (game server)
+
+	/// <summary>The most points a bot's route may have.</summary>
+	private const int MAX_BOT_POINTS = 64;
+	/// <summary>Room between the units of a bot's group where they form up: on foot, and with a vehicle among them.</summary>
+	private const float BOT_SPACING = 3f;
+	private const float BOT_VEHICLE_SPACING = 10f;
+
+	/// <summary>
+	/// Game server: an order from the Bot server for <paramref name="team"/>, under the same rules as
+	/// a player's: only while orders count, and only for its own units. False if it makes no sense or
+	/// comes at the wrong time.
+	/// </summary>
+	public bool CarryOut(TeamMembership team, BotOrder order)
+	{
+		if (!Multiplayer.IsServer() || BattleReferee.Current?.AcceptsOrders == false || BattleReferee.Current?.IsOut(team) == true)
+			return false;
+		if (order?.Points == null || order.Units == null || order.Points.Count > MAX_BOT_POINTS)
+			return false;
+
+		var points = order.Points.Select(p => new Vector2(p.X, p.Y)).ToArray();
+		var size = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
+		if (points.Any(p => !p.IsFinite() || p.X < 0 || p.Y < 0 || p.X >= size.X || p.Y >= size.Y))
+			return false;
+		if (order.Kind != BotOrderKind.Board && points.Length == 0)
+			return false;
+
+		// Units may have died, or a vehicle emptied, while the bot was thinking: those just drop out.
+		var units = order.Units.Select(id => FindOwned(team, BotPath(id))).Where(u => u != null).Distinct().ToList();
+		var paths = PathsOf(units);
+		switch (order.Kind)
+		{
+			case BotOrderKind.Move:
+				float spacing = units.All(u => u is Soldier) ? BOT_SPACING : BOT_VEHICLE_SPACING;
+				DoMove(team, paths, points[..^1], GameUtils.BuildRingScatterSlots(points[^1], paths.Length, spacing).ToArray());
+				return true;
+			case BotOrderKind.Patrol:
+				foreach (var point in points)
+					DoAddPatrolCheckpoint(team, paths, new Vector3(point.X, 0, point.Y));
+				DoBeginPatrol(team, paths);
+				return true;
+			case BotOrderKind.Board:
+				DoBoard(team, paths, BotPath(order.Target));
+				return true;
+			case BotOrderKind.Exit:
+				DoExit(team, paths, points[0]);
+				return true;
+			case BotOrderKind.Fire:
+				DoFire(team, new Vector3(points[0].X, Main3d.Current.Map.GetTerrainHeight(points[0]), points[0].Y));
+				return true;
+			case BotOrderKind.Spot:
+				DoSpot(team, paths, points[0]);
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	/// <summary>A bot names units by their node name; they all stand under the level's Entities.</summary>
+	private static string BotPath(string id) =>
+		string.IsNullOrEmpty(id) || !id.All(char.IsLetterOrDigit) ? string.Empty : $"Entities/{id}";
 
 	#endregion
 

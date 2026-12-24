@@ -203,6 +203,20 @@ theme_type_variation = &"SectionLabel"
 text = "NOT READY"
 horizontal_alignment = 1
 
+[node name="btnRemove" type="Button" parent="Panel/VBox/AnotherPlayer/Row"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+action_mode = 0
+text = "Remove"
+
+[node name="btnAddBot" type="Button" parent="Panel/VBox"]
+visible = false
+custom_minimum_size = Vector2(170, 52)
+layout_mode = 2
+size_flags_horizontal = 0
+text = "Add bot"
+
 [node name="Status" type="Label" parent="Panel/VBox"]
 layout_mode = 2
 theme_type_variation = &"ErrorLabel"
@@ -234,4 +248,5 @@ icon_alignment = 2
 [connection signal="toggled" from="Panel/VBox/Me/Row/btnReady" to="." method="OnReadyToPlay"]
 [connection signal="pressed" from="btnStartGame" to="." method="StartTheGame"]
 [connection signal="pressed" from="Header/Row/Right/btnLeave" to="." method="OnLeavePressed"]
+[connection signal="pressed" from="Panel/VBox/btnAddBot" to="." method="OnAddBotPressed"]
 [connection signal="timeout" from="PollTimer" to="." method="RefreshBattle"]

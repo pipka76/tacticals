@@ -9,6 +9,13 @@
           </mappings>
         </serverdata>
       </paths>
+      <paths name="HomeUbuntu2">
+        <serverdata>
+          <mappings>
+            <mapping deploy="tacticals-bot-server" local="$PROJECT_DIR$/../tacticals-api-server/tacticals-bot-server/bin/ExportRelease/net8.0" web="/" />
+          </mappings>
+        </serverdata>
+      </paths>
     </serverData>
   </component>
 </project>

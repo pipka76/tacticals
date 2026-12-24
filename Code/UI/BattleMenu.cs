@@ -11,11 +11,14 @@ public partial class BattleMenu : Control, IGameMenu
 {
 	// A failed poll is retried; this many in a row means the battle is gone (e.g. the owner left).
 	private const int MAX_MISSED_POLLS = 3;
+	/// <summary>As the API has it (BattleRegistry.MAX_PLAYERS_WITH_BOTS): one team each.</summary>
+	private const int MAX_PLAYERS_WITH_BOTS = 3;
 
 	private Container _playersList;
 	private Control _playerTemplate;
 	private Button _readyButton;
 	private Button _startButton;
+	private Button _addBotButton;
 	private Label _status;
 	private Timer _pollTimer;
 	private bool _refreshing;
@@ -30,6 +33,8 @@ public partial class BattleMenu : Control, IGameMenu
 		_readyButton.Disabled = false;
 		_startButton.Visible = false;
 		_startButton.Disabled = false;
+		_addBotButton.Visible = false;
+		_addBotButton.Disabled = false;
 		_status.Text = string.Empty;
 		ShowReady(false);
 		GetNode<Label>("Panel/VBox/Me/Row/MyName").Text =
@@ -44,6 +49,7 @@ public partial class BattleMenu : Control, IGameMenu
 		_playerTemplate = GetNode<Control>("Panel/VBox/AnotherPlayer");
 		_readyButton = GetNode<Button>("Panel/VBox/Me/Row/btnReady");
 		_startButton = GetNode<Button>("btnStartGame");
+		_addBotButton = GetNode<Button>("Panel/VBox/btnAddBot");
 		_status = GetNode<Label>("Panel/VBox/Status");
 		_pollTimer = GetNode<Timer>("PollTimer");
 		this.VisibilityChanged += () =>
@@ -120,11 +126,30 @@ public partial class BattleMenu : Control, IGameMenu
 			ready.Text = p.IsReady ? "READY ✓" : "NOT READY";
 			// Olive when ready, muted grey-green while not.
 			ready.AddThemeColorOverride("font_color", p.IsReady ? new Color(0.31f, 0.42f, 0.227f) : new Color(0.353f, 0.388f, 0.337f));
+			var remove = newp.GetNode<Button>("Row/btnRemove");
+			remove.Visible = p.IsBot && battle.Owner == myId;
+			var botId = p.Id;
+			remove.Pressed += () => OnRemoveBotPressed(botId);
 			_playersList.AddChild(newp);
 		}
 
+		_addBotButton.Visible = battle.Owner == myId && battle.Peers.Count < MAX_PLAYERS_WITH_BOTS;
 		// Same rule the API enforces on battle/start.
 		_startButton.Visible = battle.Owner == myId && battle.Peers.All(p => p.IsReady);
+	}
+
+	private async void OnAddBotPressed()
+	{
+		_addBotButton.Disabled = true;
+		_status.Text = await BattleServer.Current.AddBot(BattleId) ?? string.Empty;
+		_addBotButton.Disabled = false;
+		RefreshBattle();
+	}
+
+	private async void OnRemoveBotPressed(Guid botId)
+	{
+		await BattleServer.Current.RemoveBot(BattleId, botId);
+		RefreshBattle();
 	}
 
 	private void ClearPlayers()

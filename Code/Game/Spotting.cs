@@ -162,6 +162,10 @@ public partial class Spotting : Node
 		return _view;
 	}
 
+	/// <summary>Server / offline: whether <paramref name="team"/>'s players have this on their battlefield (the fog of war).</summary>
+	public bool IsShown(TeamMembership team, TeamEntity entity) =>
+		_knowledge.TryGetValue(team, out var known) && known.Shown.ContainsKey(entity.GetInstanceId());
+
 	/// <summary>Forgets everything, when the level goes away.</summary>
 	public void Clear()
 	{

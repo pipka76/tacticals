@@ -22,6 +22,12 @@ dotnet build tacticals.csproj
 
 # Run a dedicated server (headless auto-starts the ENet server; see Main3d._Ready)
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path . --headless -- --port=20000 --join-timeout=600
+
+# Bot server (plays the bots, port 6100; the API's and its own appsettings.Development.json share a local secret)
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project ../tacticals-api-server/tacticals-bot-server
+
+# Dedicated server with bots, without the API: --bots=1 waits for a player, 2 or 3 fight each other at once (--time-scale 5 speeds it up)
+TACTICALS_BOT_URL=http://127.0.0.1:6100/ TACTICALS_BOT_SECRET=local-development-only /Applications/Godot_mono.app/Contents/MacOS/Godot --path . --headless --time-scale 5 -- --port=20000 --join-timeout=100000 --bots=2
 ```
 
 There is no test suite, linter, or CI. Verification is by running the game.
@@ -105,6 +111,15 @@ Easy to confuse:
 - **`ServerApi`** — the game server's own HTTP calls back to the API (ticket redeem, finish report), authenticated with the per-instance token from the environment.
 - **`ServerLifecycle`** — headless only (added by `Main3d`). The API launches one server process per battle and treats the process exiting as the battle ending, so this node decides when to quit: `FinishBattle(statistics)` reports results to the API (`battle/server/finish`, token from env) then exits 0; all players leaving exits 2; nobody joining within `--join-timeout` (default 60s) exits 3. Exit codes live in `GameServerExit` (tactical-api-common).
 - **`BattleNetwork`** — Godot ENet RPCs between game server and players; same node path on both sides. Server (`StartHosting`, called by `Main3d` before the ENet server starts): generates and packs the map, **builds the level itself** (it simulates everything; no grass when headless), sends the map to each player on `PeerConnected` (`ReceiveMap`), records armies from `SubmitDeploy`. It trusts none of them: an army that no `ArmyGrid` could hold (`ArmyLimits.Violation`; the grid's size and each unit's cells live in `ArmyLimits`, shared by both) gets its player kicked, and a player has one connection, the newest (`DropOtherConnections`), so one army. Once every player in the battle (list read from `battle/get` via `ServerApi`; when started by hand, whoever is connected) has deployed, it gives each a slot (team BLUE/RED/GREEN + start corner), spawns the armies through `Plains.SpawnArmy` / `SpawnNetworkUnit` (spawn corners `Plains.SpawnPoint`; crates the army brought through `SpawnNetworkCrate`, neutral, behind the soldiers; their content rides in the spawn data) and sends `BeginBattle(team, spawn)`. The client builds the level and answers `LevelReady` once it has drawn a few frames of it (the first can take seconds, and the server goes back to its short timeout on it); only then are units made visible to it (each unit's `ServerSynchronizer` has `PublicVisibility = false` and is opened per peer, and only for what its team sees - see Fog of war), so spawns never arrive before the level exists. ENet timeouts are raised while a level builds (~10s, blocks the main thread). Losing the server mid-battle sends the client back to the lobby.
+
+### Bots
+
+Bots are played by a separate **Bot server** (`tacticals-bot-server` in the API repo), one process for any number of battles; the game server calls it, never the reverse. The contract is `BotProtocol.cs` in `tactical-api-common` (no Godot types; raise `BotProtocol.Version` with a breaking change): `bot/start` (map as a grid, camp → army), `bot/turn` about once a second (what the team knows → orders), `bot/end`. The API passes its `BotServer:Url` / `Secret` to game servers in the environment; without both, `battle/addbot` answers 503.
+
+- Lobby: the owner adds and removes bots in `BattleMenu` (`battle/addbot`, `battle/removebot`); a bot is a `Peer` with `IsBot`, always ready, with no profile behind it. With a bot in it a battle takes 3 players, one per team.
+- `BotClient` (`Code/Core`, headless only) runs one session per bot, in the background, one call at a time. A bot is told only what a player of its team would know (`Spotting.MarksFor` / `IsShown`, `BaseCapture.KnownTo`): anything new it is told must go through the same knowledge. Failed calls are skipped; no army after 3 tries means the default one; a Bot server that forgot the session (404) gets it started again; one that stays silent makes `BattleNetwork.HasPlayer` false, so the bot goes out after `RECONNECT_GRACE`.
+- In `BattleNetwork` bots have slots without a peer (`_botSlots`), apart from the players' `_slots`, so nothing is ever sent to them. Their orders come in through `BattleCommands.CarryOut`, under the rules of a player's; a new kind of order needs a `BotOrderKind` there.
+- The brain is an `IBotBrain`, picked in `BotSessions.Start`; `RuleBrain` is the only one so far (no building, no helis). Soldiers on a Move order don't fire, so it moves them by Patrol; tanks have no patrol, so it halts them when an enemy is in sight.
 
 ### Gameplay replication (server-authoritative)
 

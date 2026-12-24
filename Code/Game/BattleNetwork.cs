@@ -29,6 +29,7 @@ public partial class BattleNetwork : Node
 {
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
 	private const int MAP_SIZE = 100;
+	private const string BOTS_ARG = "--bots=";
 	public const string SYNCHRONIZER = "ServerSynchronizer";
 	// Building the level and drawing its first frame block a client's main thread for ~10s, much longer
 	// on a slow machine (as long as BattleReferee.LOAD_TIMEOUT waits for it), and ENet drops a peer that hasn't
@@ -80,9 +81,13 @@ public partial class BattleNetwork : Node
 	private readonly Dictionary<long, Guid> _peerProfiles = new();
 	// Deployed armies by ENet peer; a peer that disconnects is dropped from it.
 	private readonly Dictionary<long, ArmySetup> _deployed = new();
+	/// <summary>The battle's bots by profile id (BotClient plays them), with their army once they have one.</summary>
+	private readonly Dictionary<Guid, ArmySetup> _bots = new();
 	private bool _battleBegun;
 	// Slots of connected players, by ENet peer.
 	private readonly Dictionary<long, PlayerSlot> _slots = new();
+	// Bots' slots, by profile. Apart from the players': they have no peer, so nothing is ever sent to them.
+	private readonly Dictionary<Guid, PlayerSlot> _botSlots = new();
 	// Every slot handed out, by profile: a player reconnecting gets theirs back.
 	private readonly Dictionary<Guid, PlayerSlot> _slotsByProfile = new();
 	private int _slotCount;
@@ -92,6 +97,9 @@ public partial class BattleNetwork : Node
 
 	/// <summary>Server: every player's base, in the order the players have them (IGameMap.Bases).</summary>
 	public IReadOnlyList<TeamBase> HostBases => _hostBases;
+
+	/// <summary>Server: the battle's map.</summary>
+	public MapBlock[][] HostMap => _hostMap;
 
 	public override void _Ready()
 	{
@@ -123,7 +131,43 @@ public partial class BattleNetwork : Node
 
 		Multiplayer.PeerConnected += OnPeerConnected;
 		Multiplayer.PeerDisconnected += OnPeerDisconnected;
+		AddLocalBots();
 		LoadExpectedPlayers();
+	}
+
+	/// <summary>A server started by hand gets its bots from --bots=N; two or more play without waiting for anyone.</summary>
+	private void AddLocalBots()
+	{
+		var arg = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(BOTS_ARG));
+		if (ServerApi.IsConfigured || !int.TryParse(arg?.Substring(BOTS_ARG.Length), out int count))
+			return;
+		for (int i = 1; i <= Math.Min(count, Teams.Length); i++)
+			AddBot(Guid.NewGuid(), $"Bot {i}");
+	}
+
+	private void AddBot(Guid id, string name)
+	{
+		_bots[id] = null;
+		BotClient.Current.AddBot(id, name);
+	}
+
+	/// <summary>Server: a bot's army, allowed by ArmyLimits (BotClient).</summary>
+	public void DeployBot(Guid id, string name, ArmySetup army)
+	{
+		if (_battleBegun || !_bots.ContainsKey(id))
+			return;
+		_bots[id] = army;
+		GD.Print($"BattleNetwork: {name} deployed {JsonSerializer.Serialize(army)}");
+		BroadcastProgress();
+		CheckAllDeployed();
+	}
+
+	/// <summary>Server: the team a bot commands, once the battle has begun.</summary>
+	public bool TryGetBotTeam(Guid id, out TeamMembership team)
+	{
+		bool playing = _botSlots.TryGetValue(id, out var slot);
+		team = playing ? slot.Team : TeamMembership.NEUTRAL;
+		return playing;
 	}
 
 	private void BuildServerLevel()
@@ -150,7 +194,9 @@ public partial class BattleNetwork : Node
 			var battle = await result.Content.ReadFromJsonAsync<Battle>(ServerApi.JsonOptions);
 			_profileOrder = battle?.Peers.Select(p => p.Id).ToList() ?? new List<Guid>();
 			_expectedPlayers = _profileOrder.ToHashSet();
-			GD.Print($"BattleNetwork: expecting {_expectedPlayers.Count} players");
+			foreach (var peer in battle?.Peers.Where(p => p.IsBot) ?? Enumerable.Empty<Peer>())
+				AddBot(peer.Id, peer.Name);
+			GD.Print($"BattleNetwork: expecting {_expectedPlayers.Count} players, {_bots.Count} of them bots");
 			CheckAllDeployed();
 		}
 		catch (Exception e)
@@ -281,9 +327,13 @@ public partial class BattleNetwork : Node
 
 	private (int Deployed, int Expected) GetProgress()
 	{
-		var connected = Multiplayer.GetPeers();
+		int botsDeployed = _bots.Values.Count(army => army != null);
 		if (_expectedPlayers == null)
-			return (_deployed.Count, connected.Length);
+		{
+			int expected = Multiplayer.GetPeers().Length + _bots.Count;
+			// A bot alone has nobody to fight: it waits for the first player.
+			return (_deployed.Count + botsDeployed, _bots.Count > 0 ? Math.Max(expected, 2) : expected);
+		}
 
 		var deployedProfiles = _deployed.Keys
 			.Where(_peerProfiles.ContainsKey)
@@ -291,7 +341,7 @@ public partial class BattleNetwork : Node
 			.Where(_expectedPlayers.Contains)
 			.Distinct()
 			.Count();
-		return (deployedProfiles, _expectedPlayers.Count);
+		return (deployedProfiles + botsDeployed, _expectedPlayers.Count);
 	}
 
 	private void BroadcastProgress()
@@ -316,33 +366,42 @@ public partial class BattleNetwork : Node
 		GD.Print($"BattleNetwork: all {expected} players deployed, beginning the battle");
 
 		// Stable order: as the API lists the players, then by peer for anyone it doesn't.
-		var order = _deployed.Keys
-			.OrderBy(peer => _peerProfiles.TryGetValue(peer, out var profile) && _profileOrder.Contains(profile)
-				? _profileOrder.IndexOf(profile)
-				: int.MaxValue)
-			.ThenBy(peer => peer)
+		var players = _deployed.Select(d => (Peer: d.Key, Profile: _peerProfiles.TryGetValue(d.Key, out var profile) ? profile : (Guid?)null, Army: d.Value, IsBot: false));
+		var bots = _bots.Select(b => (Peer: 0L, Profile: (Guid?)b.Key, Army: b.Value, IsBot: true));
+		var order = players.Concat(bots)
+			.OrderBy(p => p.Profile is { } id && _profileOrder.Contains(id) ? _profileOrder.IndexOf(id) : int.MaxValue)
+			.ThenBy(p => p.IsBot)
+			.ThenBy(p => p.Peer)
+			.Select(p => (Slot: NewSlot(p.Peer, p.Profile), p.Army, p.IsBot))
 			.ToList();
 
-		foreach (var peer in order)
-			_slots[peer] = NewSlot(peer, _peerProfiles.TryGetValue(peer, out var profile) ? profile : null);
+		foreach (var (slot, _, isBot) in order)
+		{
+			if (isBot)
+				_botSlots[slot.Profile.Value] = slot;
+			else
+				_slots[slot.Peer] = slot;
+		}
 
 		// Every base before anyone's BeginBattle (same channel, in order): the level comes up with its flags.
 		SendBases();
-		foreach (var peer in order)
+		foreach (var (slot, army, isBot) in order)
 		{
-			var slot = _slots[peer];
-			SpawnArmy(slot, _deployed[peer]);
-			RpcId(peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
+			SpawnArmy(slot, army);
+			if (!isBot)
+				RpcId(slot.Peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
 		}
 		((Plains)Main3d.Current.Map).SpawnVillagers(NextUnitName);
-		BattleReferee.Current.BeginStart(order.Select(peer => _slots[peer].Team).Distinct());
+		BattleReferee.Current.BeginStart(order.Select(p => p.Slot.Team).Distinct());
 	}
 
-	/// <summary>Server: how many of the players connected to the battle have built the level.</summary>
-	public (int Ready, int Expected) LoadProgress() => (_slots.Values.Count(s => s.LevelReady), _slots.Count);
+	/// <summary>Server: how many of the players connected to the battle have built the level; bots need none.</summary>
+	public (int Ready, int Expected) LoadProgress() =>
+		(_slots.Values.Count(s => s.LevelReady) + _botSlots.Count, _slots.Count + _botSlots.Count);
 
-	/// <summary>Server: someone playing <paramref name="team"/> is connected.</summary>
-	public bool HasPlayer(TeamMembership team) => _slots.Values.Any(s => s.Team == team);
+	/// <summary>Server: someone playing <paramref name="team"/> is connected, or a bot whose server answers.</summary>
+	public bool HasPlayer(TeamMembership team) => _slots.Values.Any(s => s.Team == team)
+		|| _botSlots.Any(b => b.Value.Team == team && BotClient.Current.IsResponding(b.Key));
 
 	/// <summary>Server: profiles that played <paramref name="team"/>, connected or not. Empty when started by hand.</summary>
 	public List<Guid> ProfilesOf(TeamMembership team) =>
