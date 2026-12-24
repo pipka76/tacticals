@@ -19,6 +19,7 @@
 [ext_resource type="Texture2D" uid="uid://cstbjepweonpr" path="res://Assets/UI/Commands/Land.svg" id="14_land"]
 [ext_resource type="Texture2D" uid="uid://bh4cqf84o1ucq" path="res://Assets/UI/Commands/Deploy.svg" id="15_deploy"]
 [ext_resource type="Texture2D" uid="uid://cl7npylcw5blc" path="res://Assets/UI/Commands/Build.svg" id="16_build"]
+[ext_resource type="Texture2D" path="res://Assets/UI/Commands/Smoke.svg" id="17_smoke"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
 content_margin_left = 3.0
@@ -58,6 +59,7 @@ FireIcon = ExtResource("13_fire")
 LandIcon = ExtResource("14_land")
 DeployIcon = ExtResource("15_deploy")
 BuildIcon = ExtResource("16_build")
+SmokeIcon = ExtResource("17_smoke")
 
 [node name="MinimapArea" type="AspectRatioContainer" parent="."]
 layout_mode = 1

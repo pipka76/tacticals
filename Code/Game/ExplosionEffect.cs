@@ -356,7 +356,7 @@ void fragment() {
 	}
 
 	/// <summary>The same mesh with every face flat-shaded, like the low-poly models.</summary>
-	private static Mesh Faceted(PrimitiveMesh mesh)
+	internal static Mesh Faceted(PrimitiveMesh mesh)
 	{
 		var arrays = mesh.GetMeshArrays();
 		var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();

@@ -48,6 +48,7 @@ public partial class BattleHud : Control
 	[Export] public Texture2D LandIcon;
 	[Export] public Texture2D DeployIcon;
 	[Export] public Texture2D BuildIcon;
+	[Export] public Texture2D SmokeIcon;
 	[Export] public int PaletteSlotSize = 56;
 	/// <summary>Commands that have no behaviour yet.</summary>
 	[Export] public Color DisabledColor = new(0.6f, 0.6f, 0.6f, 0.45f);
@@ -85,6 +86,8 @@ public partial class BattleHud : Control
 	private readonly HashSet<CommandMode> _paletteAvailable = new();
 	private CommandMode _paletteArmed = CommandMode.None;
 	private bool _paletteShown;
+	/// <summary>Seconds left over the smoke icon, while nobody selected has one ready.</summary>
+	private Label _smokeWait;
 	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed;
 
 	/// <summary>The mouse is over the command palette: a click there is not a battlefield click.</summary>
@@ -147,6 +150,13 @@ public partial class BattleHud : Control
 		Callable.From(FitPalette).CallDeferred();
 	}
 
+	/// <summary>Counts down on the smoke slot until the selected units can throw again; nothing at 0. Called by Player every frame, after SetCommands.</summary>
+	public void SetSmokeWait(float seconds)
+	{
+		if (_smokeWait != null && IsInstanceValid(_smokeWait))
+			_smokeWait.Text = seconds > 0f ? Mathf.CeilToInt(seconds).ToString() : "";
+	}
+
 	/// <summary>Shrinks or grows the palette round its slots, back in the bottom middle.</summary>
 	private void FitPalette()
 	{
@@ -167,7 +177,7 @@ public partial class BattleHud : Control
 			CustomMinimumSize = new Vector2(PaletteSlotSize, PaletteSlotSize),
 			// Never takes keyboard focus: Space (move) would press it.
 			FocusMode = FocusModeEnum.None,
-			TooltipText = mode + (key != null ? $" ({slot + 1} / {key})" : $" ({slot + 1})")
+			TooltipText = mode + (key != null ? $" ({CommandPalette.KeyOf(slot)} / {key})" : $" ({CommandPalette.KeyOf(slot)})")
 				+ (!implemented ? " - not available yet" : !available ? " - not for the selected units" : ""),
 		};
 		var normal = armed ? _slotArmed : _slotNormal;
@@ -198,7 +208,7 @@ public partial class BattleHud : Control
 
 		var number = new Label
 		{
-			Text = (slot + 1).ToString(),
+			Text = CommandPalette.KeyOf(slot),
 			Position = new Vector2(4, 1),
 			MouseFilter = MouseFilterEnum.Ignore,
 			Modulate = enabled ? Colors.White : dim,
@@ -207,6 +217,21 @@ public partial class BattleHud : Control
 		number.AddThemeConstantOverride("outline_size", 4);
 		number.AddThemeColorOverride("font_outline_color", Colors.Black);
 		button.AddChild(number);
+
+		if (mode == CommandMode.Smoke)
+		{
+			_smokeWait = new Label
+			{
+				HorizontalAlignment = HorizontalAlignment.Center,
+				VerticalAlignment = VerticalAlignment.Center,
+				MouseFilter = MouseFilterEnum.Ignore,
+			};
+			_smokeWait.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+			_smokeWait.AddThemeFontSizeOverride("font_size", 20);
+			_smokeWait.AddThemeConstantOverride("outline_size", 6);
+			_smokeWait.AddThemeColorOverride("font_outline_color", Colors.Black);
+			button.AddChild(_smokeWait);
+		}
 		return button;
 	}
 
@@ -228,6 +253,7 @@ public partial class BattleHud : Control
 		CommandMode.Land => LandIcon,
 		CommandMode.Deploy => DeployIcon,
 		CommandMode.Build => BuildIcon,
+		CommandMode.Smoke => SmokeIcon,
 		_ => null,
 	};
 

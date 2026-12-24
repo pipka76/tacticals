@@ -437,6 +437,8 @@ public partial class BattleNetwork : Node
 		if (felled != null && felled.Count > 0)
 			RpcId(peer, nameof(TreesFelled), felled.Select(f => f.Id).ToArray(), felled.Select(f => f.Direction).ToArray(), true);
 
+		SmokeScreens.Current?.SendAllTo(peer, slot.Team);
+
 		BattleReferee.Current.OnLevelReady(peer, slot.Team);
 	}
 

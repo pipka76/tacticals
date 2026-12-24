@@ -2,6 +2,7 @@ using Godot;
 using Microsoft.VisualBasic;
 using System;
 using System.Collections.Generic;
+using tacticals.Code.Game;
 
 public partial class GameDebug : Node
 {
@@ -114,7 +115,7 @@ public partial class GameDebug : Node
 		{
 			// Left to right: positive turns about Up go left.
 			float a = half - (2f * half) * i / (rays - 1);
-			query.To = eye + forward.Rotated(Vector3.Up, a) * distance;
+			query.To = SmokeScreens.Reach(eye, eye + forward.Rotated(Vector3.Up, a) * distance);
 			var hit = space.IntersectRay(query);
 			edge[i] = hit.Count > 0 ? (Vector3)hit["position"] : query.To;
 		}

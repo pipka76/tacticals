@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generates the minimap icons in Assets/UI/Minimap/ (Soldier, Tank, Heli, Artillery, Parachute, Skull, Flag, Camp) and the
-command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire, Build) and the
+command icons in Assets/UI/Commands/ (Move, Patrol, Board, Exit, Deploy, Land, Spot, Fire, Build, Smoke) and the
 crate content icons in Assets/UI/Crates/ (SmallTower, BrowningTurret, Grenades, Sandbags, Trench), all in the same style.
 
 Style: side view (after the old Assets/UI/*Icon.drawio.svg), flat low-poly shapes - rounded parts
@@ -225,6 +225,12 @@ COMMAND_ICONS = {
         bar((8, 58), (40, 22), 7),
         bar((22, 10), (54, 37), 12),
         [(22, 10), (13, 14), (8, 22), (17, 18), (26, 15)],
+    ],
+    # A smoke screen. Billowing cloud, flat at the bottom, with a gap over a lower bank of it.
+    "Smoke": [
+        [(4, 44), (5, 35), (12, 30), (15, 19), (25, 11), (37, 11), (46, 18), (49, 26), (57, 30), (60, 38), (59, 44)],
+        box(10, 48, 48, 53),
+        box(20, 57, 56, 62),
     ],
 }
 

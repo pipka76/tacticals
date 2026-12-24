@@ -48,6 +48,8 @@ public partial class Main3d : Node
 		AddChild(new BattleReferee { Name = "BattleReferee" });
 		AddChild(new BaseCapture { Name = "BaseCapture" });
 		AddChild(new VillagerRecruitment { Name = "VillagerRecruitment" });
+		// Likewise: the server opens smoke clouds and tells everyone.
+		AddChild(new SmokeScreens { Name = "SmokeScreens" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{
@@ -206,6 +208,7 @@ public partial class Main3d : Node
 		// Drop the handle before freeing, so nothing dereferences a disposed level mid-teardown.
 		Map = null;
 		Spotting.Current?.Clear();
+		SmokeScreens.Current?.Clear();
 
 		var mapRoot = GetNode("Map");
 		foreach (Node child in mapRoot.GetChildren())

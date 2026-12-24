@@ -95,6 +95,16 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(FireRpc), target);
 	}
 
+	/// <summary>The nearest of <paramref name="units"/> that is ready throws smoke at <paramref name="target"/>, whatever it is doing.</summary>
+	public void Smoke(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector3 target)
+	{
+		var paths = PathsOf(units);
+		if (IsLocal)
+			DoSmoke(team, paths, target);
+		else
+			RpcId(1, nameof(SmokeRpc), paths, target);
+	}
+
 	/// <summary>The soldiers of <paramref name="units"/> stop and watch towards <paramref name="point"/>.</summary>
 	public void Spot(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector2 point)
 	{
@@ -205,6 +215,13 @@ public partial class BattleCommands : Node
 	{
 		if (TryGetSenderTeam(out var team))
 			DoFire(team, target);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
+	private void SmokeRpc(string[] paths, Vector3 target)
+	{
+		if (TryGetSenderTeam(out var team) && target.IsFinite())
+			DoSmoke(team, paths, target);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
@@ -344,6 +361,15 @@ public partial class BattleCommands : Node
 			if (entity is Artillery gun)
 				gun.FireAt(target);
 		}
+	}
+
+	private void DoSmoke(TeamMembership team, string[] paths, Vector3 target)
+	{
+		// Picked here rather than by the player: two quick clicks must not both pick the same one.
+		var units = paths.Select(p => FindOwned(team, p)).Where(u => u != null);
+		var thrower = SmokeScreens.Current.NearestReady(units, target);
+		if (thrower != null)
+			SmokeScreens.Current.Throw(team, thrower, target);
 	}
 
 	private void DoSpot(TeamMembership team, string[] paths, Vector2 point)

@@ -31,6 +31,7 @@ public partial class CommandCursor : Node3D
     private static readonly Color DEPLOY_COLOR = new Color(0.45f, 0.85f, 0.45f);
     private static readonly Color LAND_COLOR = new Color(0.35f, 0.85f, 0.85f);
     private static readonly Color SPOT_COLOR = new Color(0.95f, 0.85f, 0.30f);
+    private static readonly Color SMOKE_COLOR = new Color(0.90f, 0.92f, 0.95f);
     private static readonly Color NO_FIRE_COLOR = new Color(0.55f, 0.55f, 0.55f);
     private static readonly Color BLOCKED_COLOR = new Color(1.00f, 0.25f, 0.20f);
     private static readonly Color SLOW_COLOR = new Color(1.00f, 0.80f, 0.30f);
@@ -57,8 +58,8 @@ public partial class CommandCursor : Node3D
         if (hasHover && TryGetModeColor(mode, out var color))
         {
             float radius = BASE_RADIUS * Mathf.Clamp(cameraDistance / REF_DISTANCE, 1f, MAX_SCALE);
-            // Fire is not about walking there: it is greyed out when no gun can reach the spot.
-            color = mode == CommandMode.Fire
+            // Fire and Smoke are not about walking there: greyed out when nobody can reach the spot.
+            color = mode is CommandMode.Fire or CommandMode.Smoke
                 ? (canFire ? color : NO_FIRE_COLOR)
                 : TintByTerrain(color, new Vector2(hitPos.X, hitPos.Z));
 
@@ -72,6 +73,11 @@ public partial class CommandCursor : Node3D
                 // wants to look different from move at a glance.
                 case CommandMode.Patrol:
                     _overlay.CircleOutlineAt(hitPos, hitNormal, radius * 1.6f, new Color(color, OUTLINE_ALPHA * 0.6f));
+                    break;
+
+                // The ground the cloud will cover, at its real size.
+                case CommandMode.Smoke:
+                    _overlay.CircleOutlineAt(hitPos, hitNormal, SmokeScreens.RADIUS, new Color(color, OUTLINE_ALPHA));
                     break;
 
                 // Fire marks the impact area: a wider ring and a cross.
@@ -130,6 +136,7 @@ public partial class CommandCursor : Node3D
             case CommandMode.Fire: color = FIRE_COLOR; return true;
             case CommandMode.Spot: color = SPOT_COLOR; return true;
             case CommandMode.Deploy: color = DEPLOY_COLOR; return true;
+            case CommandMode.Smoke: color = SMOKE_COLOR; return true;
             case CommandMode.Land: color = LAND_COLOR; return true;
             // Plain selection is a click on a unit, not on the ground - a ground marker would only
             // be noise.

@@ -47,6 +47,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	public bool IsPatrolArmy;
 	public bool IsBuilding;
 	public bool IsFiring;
+	public bool IsSmoking;
 	private bool _IsCancelPressed;
 	/// <summary>True once per right click / Esc; reading it consumes the flag. Backs out of placing a structure.</summary>
 	public bool IsCancelPressed
@@ -247,6 +248,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			IsPatrolArmy = Input.IsActionPressed("patrol_army");
 			IsBuilding = Input.IsActionPressed("build_entity");
 			IsFiring = Input.IsActionPressed("fire_entity");
+			IsSmoking = Input.IsActionPressed("smoke_entity");
 
         for (int i = 0; i < CommandPalette.SlotCount; i++)
         {
@@ -270,7 +272,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
         // click into a map point), the commands that need the battlefield itself don't.
         if (mapOpen)
         {
-            IsBoarding = IsExiting = IsBuilding = IsFiring = false;
+            IsBoarding = IsExiting = IsBuilding = IsFiring = IsSmoking = false;
             IsDragging = _possibleDragging = false;
             _IsCancelPressed = false;
         }
@@ -278,7 +280,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
         // Before the start, or after the end: look around and select, but the server takes no orders.
         if (BattleReferee.Current?.AcceptsOrders == false)
         {
-            IsMoveArmy = IsPatrolArmy = IsBoarding = IsExiting = IsBuilding = IsFiring = false;
+            IsMoveArmy = IsPatrolArmy = IsBoarding = IsExiting = IsBuilding = IsFiring = IsSmoking = false;
             _IsMoveArmyReleased = _IsPatrolArmyReleased = false;
             PaletteSlotPressed = -1;
             ArmedMode = CommandMode.None;
@@ -309,6 +311,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		else if (IsPatrolArmy) Mode = CommandMode.Patrol;
 		else if (IsBuilding) Mode = CommandMode.Build;
 		else if (IsFiring) Mode = CommandMode.Fire;
+		else if (IsSmoking) Mode = CommandMode.Smoke;
 		// The big map lets only route commands through, like the held keys above.
 		else if (ArmedMode != CommandMode.None
 			&& (BattleHud.Current?.IsMapOpen != true || CommandPalette.IsRoute(ArmedMode)))

@@ -1045,6 +1045,9 @@ public partial class Soldier : MovableTeamEntity
 
     private bool HasLineOfSight(PhysicsDirectSpaceState3D space, Vector3 from, Node3D enemyRoot, Vector3 enemyAim)
 	{
+		if (SmokeScreens.Blocks(from, enemyAim))
+			return false;
+
 		var ray = new PhysicsRayQueryParameters3D
 		{
 			From = from,

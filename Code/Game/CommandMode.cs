@@ -17,5 +17,6 @@ public enum CommandMode
     Fire,
     Spot,
     Deploy,
-    Land
+    Land,
+    Smoke
 }

@@ -8,7 +8,9 @@ namespace tacticals.Code.Game;
 public enum ProjectileModel
 {
     Grenade,
-    Shell
+    Shell,
+    /// <summary>A smoke canister: hurts nobody, opens a cloud where it lands (SmokeScreens).</summary>
+    Smoke
 }
 
 public struct Projectile
@@ -31,6 +33,9 @@ public struct Projectile
     // copy (no hits, no damage) until the server tells them where it ended.
     public int Id;
     public bool Cosmetic;
+
+    /// <summary>Thrown or fired as a thing one can see, rather than a bullet: an explosive or a smoke canister.</summary>
+    public readonly bool HasModel => BlastRadius > 0f || Model == ProjectileModel.Smoke;
 
     // Debug trail (optional)
     public Vector3[]? Trail;
@@ -118,7 +123,7 @@ public partial class ProjectileManager : Node3D
     {
         if (DrawTrails)
             EnsureTrailInitialized(ref p);
-        if (p.BlastRadius > 0f)
+        if (p.HasModel)
             p.Visual = CreateVisual(p.Model, p.Pos, p.Vel);
         _projs.Add(p);
     }
@@ -182,7 +187,10 @@ public partial class ProjectileManager : Node3D
     /// <summary>How fast a thrown grenade tumbles, radians per second.</summary>
     private const float GRENADE_SPIN = 12f;
 
-    private PackedScene? _grenadeBody, _grenadePin, _shell;
+    private const string SMOKE_BODY_SCENE = "res://Assets/Game/SmokeGBody.glb";
+    private const string SMOKE_PIN_SCENE = "res://Assets/Game/SmokeGPinOff.glb";
+
+    private PackedScene? _grenadeBody, _grenadePin, _shell, _smokeBody, _smokePin;
 
     /// <summary>Look of an explosive in flight: a thrown grenade (pin out) or a shell, nose along its flight.</summary>
     private Node3D CreateVisual(ProjectileModel model, Vector3 pos, Vector3 vel)
@@ -194,6 +202,13 @@ public partial class ProjectileManager : Node3D
             var shell = _shell.Instantiate<Node3D>();
             shell.Position = Vector3.Down * SHELL_CENTER;
             visual.AddChild(shell);
+        }
+        else if (model == ProjectileModel.Smoke)
+        {
+            _smokeBody ??= GD.Load<PackedScene>(SMOKE_BODY_SCENE);
+            _smokePin ??= GD.Load<PackedScene>(SMOKE_PIN_SCENE);
+            visual.AddChild(_smokeBody.Instantiate());
+            visual.AddChild(_smokePin.Instantiate());
         }
         else
         {
@@ -289,6 +304,7 @@ public partial class ProjectileManager : Node3D
                 {
                     if (p.BlastRadius > 0f) Explode(p.Pos, p);
                     else NotifyEnd(p, p.Pos);
+                    if (p.Model == ProjectileModel.Smoke) SmokeScreens.Current?.Open(p.Pos);
                 }
                 RemoveProjectile(i);
                 continue;
@@ -466,8 +482,8 @@ public partial class ProjectileManager : Node3D
             return false;
 
         // A shell or grenade goes through the leaves and bursts on the trunk or the ground below,
-        // not up in the treetops where it would hurt nobody. Bullets stop in the crown.
-        if (p.BlastRadius > 0f)
+        // not up in the treetops where it would hurt nobody; so does smoke. Bullets stop in the crown.
+        if (p.HasModel)
         {
             if (!ForestTree.IsCrown(part))
                 return false;
@@ -498,6 +514,12 @@ public partial class ProjectileManager : Node3D
         }
 
         NotifyEnd(p, hitPos);
+
+        if (p.Model == ProjectileModel.Smoke)
+        {
+            SmokeScreens.Current?.Open(hitPos);
+            return;
+        }
 
         // Find root entity (same parent-walk you already use)
         if (hit.TryGetValue("collider", out var cv) && cv.AsGodotObject() is Node n)

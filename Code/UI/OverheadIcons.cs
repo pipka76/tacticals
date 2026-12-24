@@ -52,6 +52,8 @@ public class OverheadIcons
 			badge.Sprite.Modulate = color;
 			badge.Sprite.GlobalPosition = unit.GlobalPosition + Vector3.Up * badge.Height;
 			badge.Sprite.Visible = true;
+			// Our own man in a cloud of smoke: we still know where he is.
+			badge.Sprite.NoDepthTest = SmokeScreens.Covers(unit.GlobalPosition + Vector3.Up);
 
 			if (badgeTexture != null && badge.BadgeSprite == null)
 			{

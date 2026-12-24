@@ -72,6 +72,9 @@ public static class Sight
     /// </summary>
     public static bool CanSeePoint(Node3D from, Vector3 eye, Vector3 point, Godot.Collections.Array<Rid> exclude)
     {
+        if (SmokeScreens.Blocks(eye, point))
+            return false;
+
         var ray = new PhysicsRayQueryParameters3D
         {
             From = eye,
@@ -84,6 +87,9 @@ public static class Sight
 
     public static bool HasLineOfSight(Node3D from, Vector3 eye, Node3D target, Vector3 aim, Godot.Collections.Array<Rid> exclude)
     {
+        if (SmokeScreens.Blocks(eye, aim))
+            return false;
+
         var ray = new PhysicsRayQueryParameters3D
         {
             From = eye,

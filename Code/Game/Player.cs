@@ -412,6 +412,7 @@ public partial class Player : Node3D
 		if (hit.Count == 0) return;
 		_explosionPrewarmed = true;
 		ExplosionEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
+		SmokeEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
 	}
 
 	public override void _Process(double delta)
@@ -473,6 +474,7 @@ public partial class Player : Node3D
 				case CommandMode.Build: HandleBuildCommand(); break;
 				case CommandMode.Fire: issued = HandleFireCommand(); break;
 				case CommandMode.Spot: issued = HandleSpotCommand(); break;
+				case CommandMode.Smoke: issued = HandleSmokeCommand(); break;
 				case CommandMode.Deploy: issued = HandleDeployCommand(); break;
 				case CommandMode.Land: issued = HandleLandCommand(); break;
 			}
@@ -482,6 +484,9 @@ public partial class Player : Node3D
 			if (issued && _inputs.ArmedMode == _inputs.Mode && !CommandPalette.IsRoute(_inputs.Mode))
 				Disarm();
 		}
+
+		if (!_inputs.IsSelecting)
+			_smokeThrown = false;
 
 		// Plain clicks and drag boxes; looks at press and release itself, so it runs every frame.
 		UpdateSelection();
@@ -519,7 +524,13 @@ public partial class Player : Node3D
 		else
 			_commandCursor?.Render(bigMap != null ? CommandMode.None : _inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
 				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
-				_inputs.Mode != CommandMode.Fire || !_hasHover || AnyGunCanFireAt(_hoverPos));
+				!_hasHover || _inputs.Mode switch
+				{
+					CommandMode.Fire => AnyGunCanFireAt(_hoverPos),
+					CommandMode.Smoke => SmokeScreens.Current.NearestReady(SelectedUnits(map), _hoverPos) is { } thrower
+						&& SmokeScreens.FlatDistance(thrower.GlobalPosition, _hoverPos) <= SmokeScreens.RANGE,
+					_ => true,
+				});
 	}
 
 	/// <summary>
@@ -532,12 +543,12 @@ public partial class Player : Node3D
 	{
 		_paletteCommon.Clear();
 		bool any = false;
-		var selected = (map != null ? map.GetEntities(_myTeam) : Enumerable.Empty<TeamEntity>())
-			.Concat(GetGarrisons().Where(g => g.IsMemberOf(_myTeam)));
-		foreach (var entity in selected)
+		// Seconds until the first of the selected can throw smoke; infinite when none of them ever can.
+		float smokeWait = float.PositiveInfinity;
+		foreach (var entity in SelectedUnits(map))
 		{
-			if (!entity.IsSelected)
-				continue;
+			if (SmokeScreens.CanThrow(entity))
+				smokeWait = Mathf.Min(smokeWait, SmokeScreens.Current.CooldownOf(entity));
 			_unitCommands.Clear();
 			entity.AddCommands(_unitCommands);
 			if (_unitCommands.Count == 0)
@@ -555,6 +566,10 @@ public partial class Player : Node3D
 			&& !e.IsInState(TeamEntityStates.TERMINATED));
 		if (canFire)
 			_paletteCommon.Add(CommandMode.Fire);
+
+		// One throws at a time, so it takes only one of them being ready.
+		if (smokeWait <= 0f)
+			_paletteCommon.Add(CommandMode.Smoke);
 
 		int slot = _inputs.PaletteSlotPressed;
 		_inputs.PaletteSlotPressed = -1;
@@ -577,6 +592,15 @@ public partial class Player : Node3D
 		}
 
 		BattleHud.Current?.SetCommands(any || canFire, _paletteCommon, _inputs.ArmedMode);
+		BattleHud.Current?.SetSmokeWait(float.IsFinite(smokeWait) ? smokeWait : 0f);
+	}
+
+	/// <summary>Everything of mine that is selected, structures too.</summary>
+	private IEnumerable<TeamEntity> SelectedUnits(IGameMap map)
+	{
+		return (map != null ? map.GetEntities(_myTeam) : Enumerable.Empty<TeamEntity>())
+			.Concat(GetGarrisons().Where(g => g.IsMemberOf(_myTeam)))
+			.Where(e => e.IsSelected);
 	}
 
 	/// <summary>
@@ -1028,6 +1052,24 @@ public partial class Player : Node3D
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;
 		BattleCommands.Current.Fire(_myTeam, _hoverPos);
+		return true;
+	}
+
+	/// <summary>This press of the button has thrown its smoke: holding it on doesn't throw another.</summary>
+	private bool _smokeThrown;
+
+	/// <summary>Smoke mode click: the nearest selected unit that is ready throws one at the clicked spot; click again for the next.</summary>
+	private bool HandleSmokeCommand()
+	{
+		if (_smokeThrown || !_hasHover || GetParent()?.GetParent() is not IGameMap map)
+			return false;
+
+		var units = SelectedUnits(map).ToList();
+		if (SmokeScreens.Current.NearestReady(units, _hoverPos) == null)
+			return false;
+
+		_smokeThrown = true;
+		BattleCommands.Current.Smoke(_myTeam, units, _hoverPos);
 		return true;
 	}
 

@@ -172,7 +172,7 @@ public partial class FogOfWar : Node3D
             post.AddSightCones(_cones);
         }
         foreach (var cone in _cones)
-            Look(cone, _seen);
+            Look(cone, _seen, smoke: true);
     }
 
     private void LookAround(Vector3 at)
@@ -191,13 +191,20 @@ public partial class FogOfWar : Node3D
         for (int x = x0; x <= x1; x++)
         {
             float dx = (x + 0.5f) * CELL - at.X, dy = (y + 0.5f) * CELL - at.Z;
-            if (dx * dx + dy * dy <= r * r)
+            if (dx * dx + dy * dy <= r * r && !InSmoke(at + Vector3.Up * 1.5f, (x + 0.5f) * CELL, (y + 0.5f) * CELL))
                 _seen[y * _width + x] = true;
         }
     }
 
-    /// <summary>Sets every cell of <paramref name="into"/> that the cone covers and no hill hides.</summary>
-    private void Look(SightCone cone, bool[] into)
+    /// <summary>Whether smoke hides someone standing at this spot from <paramref name="eye"/>.</summary>
+    private bool InSmoke(Vector3 eye, float x, float z) =>
+        SmokeScreens.Blocks(eye, new Vector3(x, HeightAt(x, z) + TARGET_HEIGHT, z));
+
+    /// <summary>
+    /// Sets every cell of <paramref name="into"/> that the cone covers and no hill hides, nor
+    /// <paramref name="smoke"/> if it counts (it does for what is watched, not for what is just known).
+    /// </summary>
+    private void Look(SightCone cone, bool[] into, bool smoke = false)
     {
         if (cone.Direction == Vector2.Zero)
             return;
@@ -219,7 +226,7 @@ public partial class FogOfWar : Node3D
                 if (cx < 0 || cy < 0 || cx >= _width || cy >= _height)
                     break;
                 float ground = HeightAt(x, z) - cone.Eye.Y;
-                if ((ground + TARGET_HEIGHT) / d >= horizon)
+                if ((ground + TARGET_HEIGHT) / d >= horizon && !(smoke && InSmoke(cone.Eye, x, z)))
                     into[cy * _width + cx] = true;
                 horizon = Math.Max(horizon, ground / d);
             }

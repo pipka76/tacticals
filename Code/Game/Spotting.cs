@@ -42,7 +42,7 @@ public partial class Spotting : Node
 	public const float ShownLinger = 2f;
 	/// <summary>
 	/// Anything this close to a unit is shown to its player, whichever way it looks - the fog of war is
-	/// clear there too. Only shown: it is not Spotted, so nobody turns to it or fires.
+	/// clear there too - but not through smoke. Only shown: it is not Spotted, so nobody turns to it or fires.
 	/// </summary>
 	public const float NearRadius = 20f;
 
@@ -346,11 +346,15 @@ public partial class Spotting : Node
 	{
 		var at = Flat(entity);
 		foreach (var spotter in spotters)
-			if (Flat(spotter).DistanceSquaredTo(at) <= NearRadius * NearRadius)
+			if (IsNear(spotter))
 				return true;
 		foreach (var post in posts)
-			if (post is TeamEntity structure && Flat(structure).DistanceSquaredTo(at) <= NearRadius * NearRadius)
+			if (post is TeamEntity structure && IsNear(structure))
 				return true;
+
+		// Whatever stands between them - but not through smoke.
+		bool IsNear(TeamEntity ours) => Flat(ours).DistanceSquaredTo(at) <= NearRadius * NearRadius
+			&& !SmokeScreens.Blocks(ours.GlobalPosition + Vector3.Up * EyeHeight, entity.GlobalPosition + Vector3.Up * AimHeight);
 
 		// A living enemy unit was looked for just now, for its mark.
 		if (known.Marks.TryGetValue(entity.GetInstanceId(), out var mark) && mark.State == MarkState.Spotted)

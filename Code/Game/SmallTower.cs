@@ -121,7 +121,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
     private Transform3D _modelTurn = Transform3D.Identity;
 
     /// <summary>The middle of the cabin, level with the slits - where the occupant scans from.</summary>
-    private Vector3 Eye => PlacedFrame * new Vector3(0f, WINDOW_HEIGHT, 0f);
+    public Vector3 Eye => PlacedFrame * new Vector3(0f, WINDOW_HEIGHT, 0f);
 
     /// <summary>The occupant's eye and muzzle while leaning to the slit facing <paramref name="window"/>.</summary>
     private Vector3 WindowEye(Vector3 window) => PlacedFrame * (window * WINDOW_LEAN + Vector3.Up * WINDOW_HEIGHT);
