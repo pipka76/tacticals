@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -34,6 +35,8 @@ public partial class BotClient : Node
 	/// <summary>Failed starts after which the bot gets the default army. It goes on trying for the battle.</summary>
 	private const int START_ATTEMPTS = 3;
 	private const ulong SILENT_MSEC = 5000;
+	/// <summary>How often the log gets a summary of a bot's turns.</summary>
+	private const double REPORT_SECONDS = 30;
 	private static readonly System.Net.Http.HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
 
 	public static BotClient Current { get; private set; }
@@ -52,6 +55,14 @@ public partial class BotClient : Node
 		public bool Failing;
 		public double Wait;
 		public ulong? LastReply;
+
+		// Turns since the last summary in the log (Report).
+		public double ReportWait = REPORT_SECONDS;
+		public int Turns;
+		public int FailedTurns;
+		public int Orders;
+		public long TotalMsec;
+		public long SlowestMsec;
 	}
 
 	private readonly List<Bot> _bots = new();
@@ -68,7 +79,8 @@ public partial class BotClient : Node
 	public void AddBot(Guid id, string name)
 	{
 		_bots.Add(new Bot { Id = id, Name = name });
-		GD.Print($"BotClient: {name} plays ({id})");
+		GD.Print($"BotClient: {name} plays ({id}), Bot server {(string.IsNullOrEmpty(Url) ? "not set" : Url)}, "
+			+ $"secret {(string.IsNullOrEmpty(OS.GetEnvironment(BotProtocol.SecretEnv)) ? "not set" : "set")}");
 	}
 
 	/// <summary>The Bot server has answered for this bot lately.</summary>
@@ -87,6 +99,8 @@ public partial class BotClient : Node
 		foreach (var bot in _bots)
 		{
 			bot.Wait -= delta;
+			if (phase == BattleReferee.Phase.Running && !bot.Ended && (bot.ReportWait -= delta) <= 0)
+				Report(bot);
 			if (bot.Busy || bot.Ended || bot.Wait > 0)
 				continue;
 
@@ -95,6 +109,7 @@ public partial class BotClient : Node
 			if (phase == BattleReferee.Phase.Over || (playing && BattleReferee.Current.IsOut(team)))
 			{
 				bot.Ended = true;
+				Report(bot);
 				if (bot.Started)
 					End(bot);
 			}
@@ -116,6 +131,7 @@ public partial class BotClient : Node
 	private async void Start(Bot bot, Plains level)
 	{
 		bot.Busy = true;
+		var watch = Stopwatch.StartNew();
 		try
 		{
 			var request = new BotStartRequest
@@ -126,11 +142,14 @@ public partial class BotClient : Node
 				Map = _map ??= DescribeMap(level),
 				Camp = level.Camp is { } camp ? ToPoint(camp) : null,
 			};
+			if (!bot.Failing)
+				GD.Print($"BotClient: {bot.Name}: calling {BotProtocol.StartPath}, session {bot.Session}, map {request.Map.Width}x{request.Map.Height}");
 			using var response = await PostAsync(BotProtocol.StartPath, request);
-			response.EnsureSuccessStatusCode();
+			await CheckAsync(response);
 			var reply = await response.Content.ReadFromJsonAsync<BotStartReply>(ServerApi.JsonOptions);
 			bot.Started = true;
 			Answered(bot);
+			GD.Print($"BotClient: {bot.Name}: {BotProtocol.StartPath} answered in {watch.ElapsedMilliseconds} ms");
 
 			// Only the first start brings an army; a later one is the Bot server having lost the session.
 			if (bot.HasArmy)
@@ -142,9 +161,12 @@ public partial class BotClient : Node
 		}
 		catch (Exception e)
 		{
-			Failed(bot, e);
+			Failed(bot, BotProtocol.StartPath, watch, e);
 			if (++bot.FailedStarts >= START_ATTEMPTS && !bot.HasArmy)
+			{
+				GD.PrintErr($"BotClient: {bot.Name}: no army after {bot.FailedStarts} tries, last error: {Reason(e)}; it gets the default one");
 				Deploy(bot, DefaultArmy());
+			}
 		}
 		finally
 		{
@@ -160,12 +182,36 @@ public partial class BotClient : Node
 		bot.Failing = false;
 	}
 
-	/// <summary>Logged once per outage: it is tried again every second or two.</summary>
-	private static void Failed(Bot bot, Exception e)
+	/// <summary>Logged once per outage: it is tried again every second or two. Report counts the rest.</summary>
+	private static void Failed(Bot bot, string path, Stopwatch watch, Exception e)
 	{
 		if (!bot.Failing)
-			GD.PrintErr($"BotClient: no answer for {bot.Name}, trying on: {e.Message}");
+			GD.PrintErr($"BotClient: {bot.Name}: {path} failed after {watch.ElapsedMilliseconds} ms, trying on: {Reason(e)}");
 		bot.Failing = true;
+	}
+
+	private static string Reason(Exception e) =>
+		$"{e.GetType().Name}: {e.Message}{(e.InnerException is { } inner ? $" ({inner.Message})" : "")}";
+
+	/// <summary>Throws for an error status, with what the Bot server says is wrong.</summary>
+	private static async Task CheckAsync(HttpResponseMessage response)
+	{
+		if (response.IsSuccessStatusCode)
+			return;
+		var body = await response.Content.ReadAsStringAsync();
+		throw new HttpRequestException($"{(int)response.StatusCode} {response.StatusCode} {body[..Math.Min(body.Length, 200)]}".TrimEnd());
+	}
+
+	/// <summary>One line for the turns since the last one.</summary>
+	private static void Report(Bot bot)
+	{
+		int answered = bot.Turns - bot.FailedTurns;
+		if (bot.Turns > 0)
+			GD.Print($"BotClient: {bot.Name}: {bot.Turns} turns, {bot.FailedTurns} failed, {bot.Orders} orders, "
+				+ $"answered in {(answered > 0 ? bot.TotalMsec / answered : 0)} ms on average, {bot.SlowestMsec} at most");
+		bot.ReportWait = REPORT_SECONDS;
+		bot.Turns = bot.FailedTurns = bot.Orders = 0;
+		bot.TotalMsec = bot.SlowestMsec = 0;
 	}
 
 	private static void Deploy(Bot bot, ArmySetup army)
@@ -177,19 +223,25 @@ public partial class BotClient : Node
 	private async void Turn(Bot bot, TeamMembership team, Plains level)
 	{
 		bot.Busy = true;
+		bot.Turns++;
+		var watch = Stopwatch.StartNew();
 		try
 		{
 			using var response = await PostAsync(BotProtocol.TurnPath, Describe(bot, team, level));
 			if (response.StatusCode == HttpStatusCode.NotFound)
 			{
 				GD.Print($"BotClient: the Bot server doesn't know {bot.Name} any more, starting again");
+				bot.FailedTurns++;
 				bot.Started = false;
 				bot.Wait = 0;
 				return;
 			}
-			response.EnsureSuccessStatusCode();
+			await CheckAsync(response);
 			var reply = await response.Content.ReadFromJsonAsync<BotTurnReply>(ServerApi.JsonOptions);
 			Answered(bot);
+			bot.Orders += reply?.Orders?.Count ?? 0;
+			bot.TotalMsec += watch.ElapsedMilliseconds;
+			bot.SlowestMsec = Math.Max(bot.SlowestMsec, watch.ElapsedMilliseconds);
 
 			// The level may have gone while we waited.
 			if (Main3d.Current.Map != level || reply?.Orders == null)
@@ -200,7 +252,8 @@ public partial class BotClient : Node
 		}
 		catch (Exception e)
 		{
-			Failed(bot, e);
+			bot.FailedTurns++;
+			Failed(bot, BotProtocol.TurnPath, watch, e);
 		}
 		finally
 		{
@@ -213,11 +266,13 @@ public partial class BotClient : Node
 		try
 		{
 			using var response = await PostAsync(BotProtocol.EndPath, new BotEndRequest { Session = bot.Session });
+			await CheckAsync(response);
+			GD.Print($"BotClient: {bot.Name}: session ended");
 		}
 		catch (Exception e)
 		{
 			// It forgets the session by itself after a while.
-			GD.Print($"BotClient: ending {bot.Name} failed: {e.Message}");
+			GD.Print($"BotClient: ending {bot.Name} failed: {Reason(e)}");
 		}
 	}
 
