@@ -5,9 +5,9 @@ using tacticals.Code.Game;
 
 /// <summary>
 /// The icon floating over each unit of the local player's team - its minimap icon, billboarded and
-/// tinted like on the map - and over each crate one of them drags, showing what is inside
+/// tinted like on the map - and over each crate the player can see, showing what is inside
 /// (Assets/UI/Crates). Run by <see cref="BattleHud"/>, so never on a headless server and never over
-/// enemies; a unit leaving the team (an emptied or captured vehicle, a crate let go) loses its icon.
+/// enemies; a unit leaving the team (an emptied or captured vehicle) loses its icon.
 /// </summary>
 public class OverheadIcons
 {
@@ -32,12 +32,12 @@ public class OverheadIcons
 	private readonly HashSet<ulong> _seen = new();
 	private readonly List<ulong> _gone = new();
 
-	/// <summary>Places and tints this frame's icons; anything not listed has its icon hidden.</summary>
-	public void Update(IEnumerable<(TeamEntity unit, Texture2D icon, Texture2D badge)> units, Color friendly, Color selected)
+	/// <summary>Places and tints this frame's icons (in <c>color</c>, or a unit of ours by whether it is selected); anything not listed has its icon hidden.</summary>
+	public void Update(IEnumerable<(TeamEntity unit, Texture2D icon, Texture2D badge, Color? color)> units, Color friendly, Color selected)
 	{
 		_seen.Clear();
 		var camera = Main3d.Current?.GetViewport()?.GetCamera3D();
-		foreach (var (unit, texture, badgeTexture) in units)
+		foreach (var (unit, texture, badgeTexture, tint) in units)
 		{
 			if (texture == null || unit.IsInState(TeamEntityStates.TERMINATED) || !unit.IsVisibleInTree())
 				continue;
@@ -47,7 +47,7 @@ public class OverheadIcons
 				_badges[id] = badge = Create(unit, texture);
 			_seen.Add(id);
 
-			var color = unit.IsSelected ? selected : friendly;
+			var color = tint ?? (unit.IsSelected ? selected : friendly);
 			badge.Sprite.Texture = texture;
 			badge.Sprite.Modulate = color;
 			badge.Sprite.GlobalPosition = unit.GlobalPosition + Vector3.Up * badge.Height;

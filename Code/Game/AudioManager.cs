@@ -54,7 +54,7 @@ public partial class AudioManager : Node
     /// </summary>
     public SoundHandle PlayHere3D(StringName id, Vector3 worldPos)
     {
-        if (!IsInsideTree() || DisplayServer.GetName() == "headless")
+        if (!IsInsideTree() || GameUtils.IsHeadless)
             return default;
         return PlayLocal3D(id, worldPos, false);
     }
@@ -140,6 +140,8 @@ public partial class AudioManager : Node
     {
         if (!_map.TryGetValue(id, out var sfx) || sfx.Variations.Count == 0)
             return default;
+        if (!loop && !MayPlay(id, sfx))
+            return default;
 
         var stream = sfx.Variations[GD.RandRange(0, sfx.Variations.Count - 1)];
         float pitch = (sfx.PitchMin == sfx.PitchMax)
@@ -161,6 +163,8 @@ public partial class AudioManager : Node
 
         if (!loop)
         {
+            _playing[id] = PlayingNow(id) + 1;
+            p.TreeExiting += () => _playing[id] = PlayingNow(id) - 1;
             p.Finished += () =>
             {
                 _active.Remove(handle);

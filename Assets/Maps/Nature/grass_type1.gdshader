@@ -18,6 +18,9 @@ uniform float light_steps = 3.0;
 // 1 on the level's grass (Plains): tufts take the colour of the height band they stand in, like
 // the ground. 0 (the menu background) keeps grass_color.
 uniform float band_strength = 0.0;
+// Tufts shrink into the ground between these distances from the camera (m); fade_end 0 = never.
+uniform float fade_start = 0.0;
+uniform float fade_end = 0.0;
 
 varying vec3 node_pos_view;
 varying vec3 node_pos_world;
@@ -66,6 +69,8 @@ void vertex() {
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 
 	VERTEX += displace.rgb;
+	if (fade_end > 0.0)
+		VERTEX *= 1.0 - smoothstep(fade_start, fade_end, distance(node_pos_world, CAMERA_POSITION_WORLD));
 }
 
 void fragment() {

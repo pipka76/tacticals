@@ -323,7 +323,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
         // Network client: the server simulates, the synchronizer brings us the result.
         if (!IsSimulated)
         {
-            UpdateClientLoop(IsInState(TeamEntityStates.ONTHEWAY) ? "tank_driving" : null);
+            UpdateClientLoop(IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL) ? "tank_driving" : null);
             return;
         }
 
@@ -375,6 +375,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
             HandleOnTheWay(delta);
+            return;
+        }
+
+        if (IsInState(TeamEntityStates.PATROL))
+        {
+            HandlePatrol(delta);
             return;
         }
         
@@ -465,6 +471,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private void DropTarget()
     {
         _enemyTarget = null;
+        // An order waiting wins over going on with the patrol.
+        if (_patrolAfterAttack && !HasPendingStates)
+        {
+            SetNewState(TeamEntityStates.PATROL);
+            return;
+        }
         TransitionToNextState();
     }
 
@@ -506,48 +518,24 @@ public partial class Tank : MovableTeamEntity, IPassengers
 	{
 		var space = GetWorld3D().DirectSpaceState;
 
-		// Broad phase: overlap sphere
-		var sphere = new SphereShape3D { Radius = radius };
-
-		var shapeQuery = new PhysicsShapeQueryParameters3D
-		{
-			Shape = sphere,
-			Transform = new Transform3D(Basis.Identity, GlobalPosition),
-			// Set to whatever layers your "units" exist on
-			CollisionMask = 0b0110, 
-			CollideWithAreas = true,
-			CollideWithBodies = true
-		};
-
-		// Increase if needed; 32 is fine for your scale
-		var hits = space.IntersectShape(shapeQuery, 32);
-
 		Node3D? best = null;
 		float bestD2 = float.PositiveInfinity;
 
 		var myEye = GlobalPosition + Vector3.Up * 1.4f; // “eye” height
 
-		foreach (var h in hits)
+		foreach (var entity in Sight.Targets)
 		{
-			if (!h.TryGetValue("collider", out var cv))
-				continue;
-
-			if (cv.AsGodotObject() is not Node hitNode)
-				continue;
-
-			// Walk up to your root entity type
-			TeamEntity? entity = null;
-			for (Node n = hitNode; n != null; n = n.GetParent())
-			{
-				if (n is TeamEntity te) { entity = te; break; }
-			}
-			if (entity == null)
-				continue;
-
 			if (entity == this) 
 				continue;
 			
 			if (entity.IsInState(TeamEntityStates.TERMINATED))
+				continue;
+
+			// Filter enemies
+			if (entity.IsMemberOf(_teamMembership) || entity.IsMemberOf(TeamMembership.NEUTRAL))
+				continue;
+
+			if (!Sight.IsInRange(entity, GlobalPosition, radius))
 				continue;
 
 			// Too close for the gun: the shell would burst on the tank too.
@@ -558,10 +546,6 @@ public partial class Tank : MovableTeamEntity, IPassengers
 			// full crew), or spotted right now by a teammate - within the gun's reach (InRange above).
 			// Once picked, it keeps the target while it turns onto it (HandleAttack drops it on lost sight).
 			if (!SightCovers(entity.GlobalPosition) && !(Spotting.Current?.IsSpotted(_teamMembership, entity) ?? false))
-				continue;
-
-			// Filter enemies
-			if (entity.IsMemberOf(_teamMembership) || entity.IsMemberOf(TeamMembership.NEUTRAL))
 				continue;
 
 			// Approx aim point: enemy center-ish
@@ -665,45 +649,86 @@ public partial class Tank : MovableTeamEntity, IPassengers
         var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
         if ((MoveToCoordinates - globalPositionFlat).Length() > 1f)
         {
-            var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED * (1f - _fellDrag), out var steer, out var n);
-            if (step == StepResult.Degenerate)
-                return;
-
-            if (step == StepResult.Moved)
-            {
-                // Lay the hull over the slope it is standing on.
-                GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(steer, n,(float)(1.0 - Math.Exp(-12f * GetProcessDeltaTime())))), GlobalTransform.Origin);
-            }
-
-            if (!_sfxSound.HasValue)
-                _sfxSound = Main3d.Current.Audio.Play3D("tank_driving", GlobalPosition, true);
-
+            DriveTowards(MoveToCoordinates, delta);
             return;
         }
 
         TransitionToNextState();
     }
 
-    private void HandleIdle(double delta)
+    /// <summary>One frame of driving towards a flat point, the hull laid over the slope it is on.</summary>
+    private void DriveTowards(Vector3 target, double delta)
+    {
+        var step = StepTowards(target, delta, MOVE_SPEED * (1f - _fellDrag), out var steer, out var n);
+        if (step == StepResult.Degenerate)
+            return;
+
+        if (step == StepResult.Moved)
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(steer, n,(float)(1.0 - Math.Exp(-12f * GetProcessDeltaTime())))), GlobalTransform.Origin);
+
+        if (!_sfxSound.HasValue)
+            _sfxSound = Main3d.Current.Audio.Play3D("tank_driving", GlobalPosition, true);
+    }
+
+    /// <summary>The target now engaged was met on patrol: once it is dealt with, the tank drives on.</summary>
+    private bool _patrolAfterAttack;
+
+    /// <summary>
+    /// Round the circuit. Like a soldier it stops to fight what it meets and then goes on. A lone
+    /// checkpoint is a drive there; it stands by once it has arrived.
+    /// </summary>
+    private void HandlePatrol(double delta)
+    {
+        if (IsMemberOf(TeamMembership.NEUTRAL) || !TryGetPatrolTarget(VEHICLE_CHECKPOINT_REACH, out var target))
+        {
+            TransitionToNextState();
+            return;
+        }
+
+        if (LookForTarget(delta))
+        {
+            _patrolAfterAttack = true;
+            if (_sfxSound.HasValue)
+            {
+                Main3d.Current.Audio.Stop(_sfxSound.Value);
+                _sfxSound = null;
+            }
+            return;
+        }
+
+        DriveTowards(target, delta);
+    }
+
+    /// <summary>Every AWARE_CHECK_INTERVAL: an enemy it can fire at puts it in ATTACK (true).</summary>
+    private bool LookForTarget(double delta)
     {
 	    // Only a manned tank looks for targets; an empty (neutral) one would take every team for an enemy.
 	    _awareT -= delta;
-	    if (_awareT <= 0.0 && !IsMemberOf(TeamMembership.NEUTRAL) && !HoldFire)
+	    if (_awareT > 0.0 || IsMemberOf(TeamMembership.NEUTRAL) || HoldFire)
+		    return false;
+	    _awareT = AWARE_CHECK_INTERVAL;
+
+	    var enemy = FindVisibleEnemy(AWARE_RADIUS);
+	    if (enemy != null)
 	    {
-		    _awareT = AWARE_CHECK_INTERVAL;
+		    _alertTarget = null;
+		    _enemyTarget = enemy as TeamEntity;
+		    SetNewState(TeamEntityStates.ATTACK);
+		    return true;
+	    }
 
-		    var enemy = FindVisibleEnemy(AWARE_RADIUS);
-		    if (enemy != null)
-		    {
-			    _alertTarget = null;
-			    _enemyTarget = enemy as TeamEntity;
-			    SetNewState(TeamEntityStates.ATTACK);
-			    return;
-		    }
+	    // Spotted by a teammate but not in our own sight (a hill or a house between): the crew
+	    // turns that way when idle - they can't know it is hidden - but there is nothing to shoot.
+	    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, _ => MAX_RANGE);
+	    return false;
+    }
 
-		    // Spotted by a teammate but not in our own sight (a hill or a house between): the crew
-		    // turns that way anyway - they can't know it is hidden - but there is nothing to shoot.
-		    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, _ => MAX_RANGE);
+    private void HandleIdle(double delta)
+    {
+	    if (LookForTarget(delta))
+	    {
+		    _patrolAfterAttack = false;
+		    return;
 	    }
 	    if (IsMemberOf(TeamMembership.NEUTRAL) || HoldFire)
 		    _alertTarget = null;

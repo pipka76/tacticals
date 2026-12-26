@@ -141,6 +141,13 @@ public partial class Artillery : MovableTeamEntity, IPassengers
             return;
         }
 
+        if (IsInState(TeamEntityStates.PATROL))
+        {
+            HandlePatrol(delta);
+            StandCrewAtSpots();
+            return;
+        }
+
         if (IsInState(TeamEntityStates.EXITING))
         {
             HandleExiting();
@@ -172,6 +179,15 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         base.MoveAlong(waypoints);
     }
 
+    /// <summary>As MoveAlong. It only goes round: it still fires on command alone, and that ends the patrol.</summary>
+    public override void Patrol(IReadOnlyList<Vector2> points)
+    {
+        if (!IsFullyCrewed)
+            return;
+
+        base.Patrol(points);
+    }
+
     /// <summary>Whether a ground point is one the gun can shell from where it stands.</summary>
     public bool InRange(Vector3 target)
     {
@@ -197,7 +213,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         }
 
         EnqueueState(TeamEntityStates.ATTACK, target, true);
-        if (IsInState(TeamEntityStates.ONTHEWAY))
+        if (IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL))
             SetNewState(TeamEntityStates.IDLE);
     }
 
@@ -352,20 +368,31 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
         if ((MoveToCoordinates - globalPositionFlat).Length() > 1f)
         {
-            var step = StepTowards(MoveToCoordinates, delta, MOVE_SPEED, out var steer, out var n);
-            if (step == StepResult.Degenerate)
-                return;
-
-            if (step == StepResult.Moved)
-            {
-                // Lay the carriage over the slope it is standing on.
-                GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(steer, n, (float)(1.0 - Mathf.Exp(-12f * delta)))), GlobalTransform.Origin);
-            }
-
+            PushTowards(MoveToCoordinates, delta);
             return;
         }
 
         TransitionToNextState();
+    }
+
+    /// <summary>One frame of pushing the gun towards a flat point, the carriage laid over the slope it is on.</summary>
+    private void PushTowards(Vector3 target, double delta)
+    {
+        if (StepTowards(target, delta, MOVE_SPEED, out var steer, out var n) == StepResult.Moved)
+            GlobalTransform = new Transform3D(new Basis(RotateMatchPlane(steer, n, (float)(1.0 - Mathf.Exp(-12f * delta)))), GlobalTransform.Origin);
+    }
+
+    /// <summary>Round the circuit while the crew is complete. A lone checkpoint is a move there.</summary>
+    private void HandlePatrol(double delta)
+    {
+        if (IsFullyCrewed && TryGetPatrolTarget(VEHICLE_CHECKPOINT_REACH, out var target))
+        {
+            PushTowards(target, delta);
+            return;
+        }
+
+        ClearPendingStates();
+        SetNewState(TeamEntityStates.IDLE);
     }
 
     private void HandleIdle()
@@ -377,12 +404,6 @@ public partial class Artillery : MovableTeamEntity, IPassengers
         }
 
         TransitionToNextState();
-    }
-
-    /// <summary>A field gun does not patrol: it would only drop the state again.</summary>
-    public override void OnBeginPatrol()
-    {
-        _preparePatrolCheckpoints.Clear();
     }
 
     /// <summary>

@@ -92,7 +92,7 @@ public interface ISteeringSource
 }
 
 /// <summary>
-/// Context steering: each step a unit scores <see cref="SLOTS"/> directions round it - interest
+/// Context steering: several times a second (DECIDE_EVERY) a unit scores <see cref="SLOTS"/> directions round it - interest
 /// (towards where it is going, a little for where it is already heading) against danger (the
 /// worst any <see cref="ISteeringSource"/> gives that direction, weighed by the unit's
 /// <see cref="SteeringProfile"/>) - takes the best, refined between its neighbours, and turns
@@ -111,6 +111,10 @@ public sealed class ContextSteering
 	private const float RIGHT_BIAS = 0.06f;
 	/// <summary>How fast the heading turns towards the chosen direction (per second, exponential).</summary>
 	private const float TURN_RATE = 10f;
+	/// <summary>Seconds between two looks around for a direction (give or take a quarter, so units don't all look in the same frame); in between it only turns towards the last one.</summary>
+	private const float DECIDE_EVERY = 0.08f;
+	/// <summary>This near its target (m) a unit looks every frame: a direction a little old would take it past.</summary>
+	private const float ARRIVING = 2f;
 
 	public static readonly Vector3[] Directions = MakeDirections();
 
@@ -127,6 +131,25 @@ public sealed class ContextSteering
 	private readonly float[] _sourceDanger = new float[SLOTS];
 	private readonly float[] _score = new float[SLOTS];
 	private Vector3 _heading;
+	private Vector3 _chosen;
+	private Vector3 _chosenFor;
+	private float _decideIn;
+
+	/// <summary>
+	/// Game seconds units have been steering, the same for all within a frame; jumps ahead after a
+	/// frame in which none did. For sources that follow movement but aren't asked every frame.
+	/// </summary>
+	public static double Clock { get; private set; }
+	private static ulong _clockFrame;
+
+	private static void AdvanceClock(float delta)
+	{
+		ulong frame = Engine.GetProcessFrames();
+		if (frame == _clockFrame)
+			return;
+		Clock += frame == _clockFrame + 1 ? delta : 1000.0;
+		_clockFrame = frame;
+	}
 
 	/// <summary>The direction last chosen (flat, unit length), or zero before the first step.</summary>
 	public Vector3 Heading => _heading;
@@ -138,6 +161,27 @@ public sealed class ContextSteering
 	/// for the caller to slow down by.
 	/// </summary>
 	public Vector3 Choose(in SteeringQuery query, Vector3 desired, float delta, out float danger)
+	{
+		AdvanceClock(delta);
+		_decideIn -= delta;
+		if (_decideIn <= 0f || _heading == Vector3.Zero || query.Target != _chosenFor
+			|| query.Position.DistanceSquaredTo(query.Target) < ARRIVING * ARRIVING)
+		{
+			_chosen = Decide(query, desired);
+			_chosenFor = query.Target;
+			_decideIn = DECIDE_EVERY * (0.75f + 0.5f * Random.Shared.NextSingle());
+		}
+
+		// Turn towards it at a limited rate.
+		float t = 1f - Mathf.Exp(-TURN_RATE * delta);
+		_heading = _heading.LengthSquared() < 0.5f ? _chosen : SlerpFlat(_heading, _chosen, t);
+		// The danger of where it actually goes (still turning, that may be worse than the choice).
+		danger = DangerAlong(_heading);
+		return _heading;
+	}
+
+	/// <summary>Looks round (into _danger) and picks the best direction.</summary>
+	private Vector3 Decide(in SteeringQuery query, Vector3 desired)
 	{
 		Array.Clear(_danger);
 		foreach (var source in Sources)
@@ -178,14 +222,7 @@ public sealed class ContextSteering
 		int other = _score[prev] > _score[next] ? prev : next;
 		float spread = _score[best] - _score[other];
 		float lean = 0.5f / (1f + spread * 8f);
-		var chosen = Directions[best].Slerp(Directions[other], lean).Normalized();
-
-		// Turn towards it at a limited rate.
-		float t = 1f - Mathf.Exp(-TURN_RATE * delta);
-		_heading = _heading.LengthSquared() < 0.5f ? chosen : SlerpFlat(_heading, chosen, t);
-		// The danger of where it actually goes (still turning, that may be worse than the choice).
-		danger = DangerAlong(_heading);
-		return _heading;
+		return Directions[best].Slerp(Directions[other], lean).Normalized();
 	}
 
 	private float DangerAlong(Vector3 dir)
@@ -275,6 +312,8 @@ public sealed class TreeSteeringSource : ISteeringSource
 {
 	public SteeringObstacle Kind => SteeringObstacle.Tree;
 
+	private readonly List<ForestTree> _near = new();
+
 	public void AddDanger(in SteeringQuery query, float[] danger)
 	{
 		var forest = Forest.Current;
@@ -282,7 +321,8 @@ public sealed class TreeSteeringSource : ISteeringSource
 			return;
 
 		var look = query.Profile.LookAhead + query.Profile.BodyRadius + query.Profile.Clearance + 2f;
-		foreach (var tree in forest.Near(query.Position, look))
+		forest.Near(query.Position, look, _near);
+		foreach (var tree in _near)
 		{
 			var p = tree.GlobalPosition;
 			ContextSteering.AddCircle(query, new Vector3(p.X, 0, p.Z), tree.TrunkRadius, danger);
@@ -300,8 +340,9 @@ public sealed class CampSteeringSource : ISteeringSource
 		var camp = Campsite.Current;
 		if (camp == null)
 			return;
-		foreach (var (center, radius) in camp.Obstacles)
-			ContextSteering.AddCircle(query, center, radius, danger);
+		var obstacles = camp.Obstacles;
+		for (int i = 0; i < obstacles.Count; i++)
+			ContextSteering.AddCircle(query, obstacles[i].Center, obstacles[i].Radius, danger);
 	}
 }
 
@@ -358,8 +399,10 @@ public sealed class BlockedCellSteeringSource : ISteeringSource
 public sealed class UnitSteeringSource : ISteeringSource
 {
 	private const float CELL = 8f;
-	/// <summary>Velocities are eased over frames: positions are written once per frame and jitter.</summary>
-	private const float VELOCITY_EASE = 0.3f;
+	/// <summary>Velocities are eased (rate per second): positions are written once per frame and jitter.</summary>
+	private const float VELOCITY_EASE = 21f;
+	/// <summary>Positions older than this (s) say nothing about how fast a unit is going now.</summary>
+	private const double STALE = 0.5;
 	/// <summary>Slower than this (m/s) a unit counts as standing.</summary>
 	private const float STANDING = 0.3f;
 	/// <summary>Over how much of the last stretch to the target standing units fade out (m).</summary>
@@ -377,7 +420,10 @@ public sealed class UnitSteeringSource : ISteeringSource
 
 	private readonly Dictionary<Vector2I, List<Entry>> _grid = new();
 	private readonly Dictionary<ulong, (Vector3 Position, Vector3 Velocity)> _last = new();
-	private ulong _frame = ulong.MaxValue - 1;
+	private ulong _frame = ulong.MaxValue;
+	private double _refreshedAt;
+	private readonly HashSet<ulong> _seen = new();
+	private static readonly StringName GroundUnit = EntityGroup.GROUND_UNIT;
 
 	public void AddDanger(in SteeringQuery query, float[] danger)
 	{
@@ -459,17 +505,20 @@ public sealed class UnitSteeringSource : ISteeringSource
 		ulong frame = Engine.GetProcessFrames();
 		if (frame == _frame)
 			return;
-		bool consecutive = frame == _frame + 1;
 		_frame = frame;
-		// What units moved by since the last refresh; a gap (nobody steered for a while) gives no velocity.
-		float dt = consecutive ? (float)asking.GetProcessDeltaTime() : 0f;
+		// What units moved by since the last refresh, a few frames ago when few are steering; a longer
+		// gap (nobody steered for a while) gives no velocity.
+		double since = ContextSteering.Clock - _refreshedAt;
+		_refreshedAt = ContextSteering.Clock;
+		float dt = since < STALE ? (float)since : 0f;
+		float ease = 1f - Mathf.Exp(-VELOCITY_EASE * dt);
 		var tree = asking.GetTree();
 
 		foreach (var list in _grid.Values)
 			list.Clear();
 
-		var seen = new HashSet<ulong>();
-		foreach (var node in tree.GetNodesInGroup(EntityGroup.GROUND_UNIT))
+		_seen.Clear();
+		foreach (var node in tree.GetNodesInGroup(GroundUnit))
 		{
 			if (node is not TeamEntity unit || !unit.IsVisibleInTree() || unit.IsInState(TeamEntityStates.BOARDED)
 			    || (unit is Soldier soldier && soldier.IsAirborne))
@@ -478,7 +527,7 @@ public sealed class UnitSteeringSource : ISteeringSource
 			var p = unit.GlobalPosition;
 			var flat = new Vector3(p.X, 0, p.Z);
 			ulong id = unit.GetInstanceId();
-			seen.Add(id);
+			_seen.Add(id);
 
 			var velocity = Vector3.Zero;
 			if (_last.TryGetValue(id, out var last))
@@ -487,7 +536,7 @@ public sealed class UnitSteeringSource : ISteeringSource
 				// A jump (a port, boarding out) is no velocity.
 				if (now3.LengthSquared() > 30f * 30f)
 					now3 = Vector3.Zero;
-				velocity = last.Velocity.Lerp(now3, VELOCITY_EASE);
+				velocity = dt > 0f ? last.Velocity.Lerp(now3, ease) : Vector3.Zero;
 			}
 			_last[id] = (flat, velocity);
 
@@ -498,11 +547,11 @@ public sealed class UnitSteeringSource : ISteeringSource
 		}
 
 		// Forget units gone from the ground (dead, aboard, freed).
-		if (_last.Count > seen.Count)
+		if (_last.Count > _seen.Count)
 		{
 			var gone = new List<ulong>();
 			foreach (var id in _last.Keys)
-				if (!seen.Contains(id))
+				if (!_seen.Contains(id))
 					gone.Add(id);
 			foreach (var id in gone)
 				_last.Remove(id);

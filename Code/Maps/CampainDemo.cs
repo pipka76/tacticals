@@ -19,6 +19,7 @@ public partial class CampainDemo :  Node3D, IGameMap
     public override void _Ready()
     {
         _entities = GetNode<Node>("Entities");
+        _entityList = new EntityList(_entities);
     }
 
     public void GenerateLevel()
@@ -56,12 +57,12 @@ public partial class CampainDemo :  Node3D, IGameMap
     {
     }
 
+    private EntityList _entityList;
+    public TeamEntity[] Entities => _entityList.All;
+
     public IEnumerable<TeamEntity> GetEntities(TeamMembership? memberOf = null)
     {
-        if (!memberOf.HasValue)
-            return _entities.GetChildren().OfType<TeamEntity>().AsEnumerable();
-
-        return _entities.GetChildren().OfType<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
+        return memberOf is { } team ? Entities.Where(te => te.IsMemberOf(team)) : Entities;
     }
     
     public Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE)

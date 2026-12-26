@@ -133,7 +133,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
         if (!IsSimulated)
         {
             StringName loop = null;
-            if (IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.CRASHING))
+            if (IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL) || IsInState(TeamEntityStates.CRASHING))
                 loop = "heli_flight";
             else if (IsInState(TeamEntityStates.HOVER) || IsInState(TeamEntityStates.LANDING))
                 loop = "heli_hover";
@@ -168,6 +168,12 @@ public partial class Heli : MovableTeamEntity, IPassengers
         if (IsInState(TeamEntityStates.ONTHEWAY))
         {
             HandleOnTheWay(delta);
+            return;
+        }
+
+        if (IsInState(TeamEntityStates.PATROL))
+        {
+            HandlePatrol(delta);
             return;
         }
 
@@ -364,7 +370,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
 
         _crashCause = shooter;
         _fallSpeed = 0f;
-        _crashDrift = IsInState(TeamEntityStates.ONTHEWAY) ? MOVE_SPEED : 0f;
+        _crashDrift = IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL) ? MOVE_SPEED : 0f;
         _crashSpin = GD.Randf() < 0.5f ? -CRASH_SPIN : CRASH_SPIN;
         ClearPendingStates();
         SetNewState(TeamEntityStates.CRASHING);
@@ -411,39 +417,58 @@ public partial class Heli : MovableTeamEntity, IPassengers
         var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
         if ((MoveToCoordinates - globalPositionFlat).Length() > 1f)
         {
-            if (RaycastToTerrain(out var gnd, out _))
-            {
-                var direction = (MoveToCoordinates - globalPositionFlat).Normalized();
-                
-                // 1) Face the move direction (Godot forward is -Z, so this makes -Z point to dir)
-                Basis face = Basis.LookingAt(direction, Vector3.Up);
-                // 2) Additional rotation (lean / match plane). This must return a rotation (Basis or Quaternion)
-                Basis extra = new Basis(
-                    RotateMatchPlane(
-                        Vector3.Forward,
-                        Vector3.Up.Rotated(Vector3.Left, 0.35f),
-                        1f
-                    )
-                );
-                // 3) Combine them
-                Basis finalBasis = face * extra; // local-space “extra” tilt
-                
-                //_rayCast.GlobalPosition = GlobalPosition;
-                //_rayCast.TargetPosition = GlobalPosition + direction * 30f;
-                //if(!_rayCast.IsColliding())
-                
-                var moveXZ = GlobalPosition + direction * (float)delta * MOVE_SPEED;
-                moveXZ.Y = gnd.Y + _aboveGround;
-                GlobalPosition = moveXZ;
-                GlobalTransform = new Transform3D(finalBasis, GlobalTransform.Origin);
-            }
-
-            if (!_sfxSound.HasValue)
-                _sfxSound = Main3d.Current.Audio.Play3D("heli_flight", GlobalPosition, true);
-
+            FlyTowards(MoveToCoordinates, delta);
             return;
         }
 
+        TransitionToNextState();
+    }
+
+    /// <summary>One frame of flight towards a flat point it isn't at yet, leaning into it.</summary>
+    private void FlyTowards(Vector3 target, double delta)
+    {
+        var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
+        if (RaycastToTerrain(out var gnd, out _))
+        {
+            var direction = (target - globalPositionFlat).Normalized();
+            
+            // 1) Face the move direction (Godot forward is -Z, so this makes -Z point to dir)
+            Basis face = Basis.LookingAt(direction, Vector3.Up);
+            // 2) Additional rotation (lean / match plane). This must return a rotation (Basis or Quaternion)
+            Basis extra = new Basis(
+                RotateMatchPlane(
+                    Vector3.Forward,
+                    Vector3.Up.Rotated(Vector3.Left, 0.35f),
+                    1f
+                )
+            );
+            // 3) Combine them
+            Basis finalBasis = face * extra; // local-space “extra” tilt
+            
+            //_rayCast.GlobalPosition = GlobalPosition;
+            //_rayCast.TargetPosition = GlobalPosition + direction * 30f;
+            //if(!_rayCast.IsColliding())
+            
+            var moveXZ = GlobalPosition + direction * (float)delta * MOVE_SPEED;
+            moveXZ.Y = gnd.Y + _aboveGround;
+            GlobalPosition = moveXZ;
+            GlobalTransform = new Transform3D(finalBasis, GlobalTransform.Origin);
+        }
+
+        if (!_sfxSound.HasValue)
+            _sfxSound = Main3d.Current.Audio.Play3D("heli_flight", GlobalPosition, true);
+    }
+
+    /// <summary>Round the circuit without stopping. A lone checkpoint is a flight there; it hovers over it.</summary>
+    private void HandlePatrol(double delta)
+    {
+        if (TryGetPatrolTarget(VEHICLE_CHECKPOINT_REACH, out var target))
+        {
+            FlyTowards(target, delta);
+            return;
+        }
+
+        EnqueueState(TeamEntityStates.HOVER);
         TransitionToNextState();
     }
 
@@ -624,6 +649,21 @@ public partial class Heli : MovableTeamEntity, IPassengers
         EnqueueState(TeamEntityStates.HOVER, null);
 
         SetNewState(grounded ? TeamEntityStates.TAKEOFF : TeamEntityStates.ONTHEWAY);
+    }
+
+    /// <summary>As MoveAlong: up to flight level first if it isn't there.</summary>
+    public override void Patrol(IReadOnlyList<Vector2> points)
+    {
+        if (IsMemberOf(TeamMembership.NEUTRAL) || points == null || points.Count == 0 || IsCrashing)
+            return;
+
+        ClearPendingStates();
+        SetPatrolRoute(points);
+
+        bool grounded = _aboveGround != FLIGHT_LEVEL;
+        if (grounded)
+            EnqueueState(TeamEntityStates.PATROL);
+        SetNewState(grounded ? TeamEntityStates.TAKEOFF : TeamEntityStates.PATROL);
     }
 
     private void HandleAnimation()

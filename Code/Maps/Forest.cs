@@ -108,6 +108,23 @@ public partial class Forest : Node3D
         }
     }
 
+    /// <summary>As the other Near, into a list to be used again (cleared first): for every frame.</summary>
+    public void Near(Vector3 center, float radius, List<ForestTree> into)
+    {
+        into.Clear();
+        var lo = CellOf(center - new Vector3(radius, 0, radius));
+        var hi = CellOf(center + new Vector3(radius, 0, radius));
+        for (int x = lo.X; x <= hi.X; x++)
+        for (int y = lo.Y; y <= hi.Y; y++)
+        {
+            if (!_cells.TryGetValue(new Vector2I(x, y), out var list))
+                continue;
+            foreach (var tree in list)
+                if (!tree.IsFallen)
+                    into.Add(tree);
+        }
+    }
+
     /// <summary>Standing trees in the lookup cells round <paramref name="center"/> (flat); some may be a little further than <paramref name="radius"/>.</summary>
     public IEnumerable<ForestTree> Near(Vector3 center, float radius)
     {

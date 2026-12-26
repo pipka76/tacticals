@@ -51,6 +51,7 @@ public partial class Plains : Node3D, IGameMap
 	public override void _Ready()
 	{
 		_entities = GetNode<Node>("Entities");
+		_entityList = new EntityList(_entities);
 
 		// Sibling of Entities, not inside it: GetEntities treats every child there as a unit.
 		_spawner = new MultiplayerSpawner { Name = "UnitSpawner" };
@@ -393,12 +394,12 @@ public partial class Plains : Node3D, IGameMap
 		entity.GlobalPosition = new Vector3(globalFlatPosition.X, _map[b.X][b.Y].GlobalPosition.Y, globalFlatPosition.Y);
 	}
 
+    private EntityList _entityList;
+    public TeamEntity[] Entities => _entityList.All;
+
     public IEnumerable<TeamEntity> GetEntities(TeamMembership? memberOf = null)
     {
-	    if (!memberOf.HasValue)
-		    return _entities.GetChildren().OfType<TeamEntity>().AsEnumerable();
-
-	    return _entities.GetChildren().OfType<TeamEntity>().Where(te => te.IsMemberOf(memberOf.Value));
+	    return memberOf is { } team ? Entities.Where(te => te.IsMemberOf(team)) : Entities;
     }
     
 	public string MusicDir => "res://Assets/Sounds/themes/ingame/plains";
@@ -519,10 +520,14 @@ public partial class Plains : Node3D, IGameMap
 
     private void GenerateSceneObjects(MapBlock[][] map)
 	{
-		// Every block's grass goes into one map-wide MultiMesh - a MultiMesh per block meant
-		// 10k GPU buffers and 10k draw calls for ~48 instances each, which defeats the point.
-		// The headless game server never draws it - and it is millions of tufts.
-		var grassInstances = DisplayServer.GetName() == "headless" ? null : new List<Transform3D>();
+		// Grass goes into a MultiMesh per GRASS_CHUNK_BLOCKS x GRASS_CHUNK_BLOCKS blocks: one for the
+		// whole map is never culled (10 million tufts drawn every frame), one per block is 10k draw calls.
+		// The strip of chunks being filled, by its index along j. The headless game server draws none.
+		var grassStrip = DisplayServer.GetName() == "headless" ? null : new List<Transform3D>[(map[0].Length - 1) / GRASS_CHUNK_BLOCKS + 1];
+		for (int c = 0; c < grassStrip?.Length; c++)
+			grassStrip[c] = new List<Transform3D>();
+		var grass = new Node3D { Name = "Grass" };
+		AddChild(grass);
 		BandedMaterials(map);
 
 		// Trees go under the forest, which numbers them in map order - the same on every peer.
@@ -539,7 +544,7 @@ public partial class Plains : Node3D, IGameMap
 						//var pb = PreparePlainBlock(map, i, j);
 						//if(pb != null)
 							//this.AddChild(pb);
-						var pbList = PrepareDetailedPlainBlocks(map, i, j, grassInstances);
+						var pbList = PrepareDetailedPlainBlocks(map, i, j, grassStrip?[j / GRASS_CHUNK_BLOCKS]);
 						foreach (var pb in pbList)
 						{
 							this.AddChild(pb);
@@ -598,15 +603,22 @@ public partial class Plains : Node3D, IGameMap
 					}
 				}
 			}
+
+			// The strip is full: into MultiMeshes with it, so the tufts of the whole map are never in memory at once.
+			if (grassStrip != null && ((i + 1) % GRASS_CHUNK_BLOCKS == 0 || i == map.Length - 1))
+			{
+				foreach (var tufts in grassStrip)
+				{
+					if (tufts.Count > 0)
+						grass.AddChild(BuildGrassChunk(tufts));
+					tufts.Clear();
+				}
+			}
 		}
 
 		_camp = Campsite.Create(map, GetTerrainHeight);
 		if (_camp != null)
 			AddChild(_camp);
-
-		var grass = BuildGrass(grassInstances);
-		if (grass != null)
-			this.AddChild(grass);
 	}
 
 	/// <summary>
@@ -636,47 +648,65 @@ public partial class Plains : Node3D, IGameMap
 		{
 			SetBands(_grassMaterial);
 			_grassMaterial.SetShaderParameter("band_strength", 1f);
+			_grassMaterial.SetShaderParameter("fade_start", GRASS_FADE_START);
+			_grassMaterial.SetShaderParameter("fade_end", GRASS_FADE_END);
 		}
 
 		// Trenches cut their hole into both.
 		GroundHoles.SetMaterials(_groundMaterial, _grassMaterial);
 	}
 
-	/// <summary>
-	/// Commits every scattered tuft into a single map-wide MultiMesh.
-	/// </summary>
-	private MultiMeshInstance3D BuildGrass(List<Transform3D> instances)
+	/// <summary>Map blocks along one side of a grass chunk (45 m).</summary>
+	private const int GRASS_CHUNK_BLOCKS = 3;
+	/// <summary>Tufts shrink into the ground between these distances from the camera (m); chunks wholly beyond aren't drawn.</summary>
+	private const float GRASS_FADE_START = 170f;
+	private const float GRASS_FADE_END = 250f;
+
+	/// <summary>One chunk's tufts (world space) as a MultiMesh, culled off screen and beyond GRASS_FADE_END.</summary>
+	private MultiMeshInstance3D BuildGrassChunk(List<Transform3D> tufts)
 	{
-		if (instances == null || instances.Count == 0)
-			return null;
-
-		var mm = new MultiMesh();
-		mm.TransformFormat = MultiMesh.TransformFormatEnum.Transform3D;
-		mm.Mesh = _grass3;                      // Mesh must be assigned before InstanceCount
-		mm.InstanceCount = instances.Count;
-
-		var min = instances[0].Origin;
+		// The whole buffer at once: a call per tuft is millions of them. Each is the 3x4 matrix, row by row.
+		var buffer = new float[tufts.Count * 12];
+		var min = tufts[0].Origin;
 		var max = min;
-		for (int k = 0; k < instances.Count; k++)
+		for (int k = 0; k < tufts.Count; k++)
 		{
-			var origin = instances[k].Origin;
-			mm.SetInstanceTransform(k, instances[k]);
-			min = new Vector3(Mathf.Min(min.X, origin.X), Mathf.Min(min.Y, origin.Y), Mathf.Min(min.Z, origin.Z));
-			max = new Vector3(Mathf.Max(max.X, origin.X), Mathf.Max(max.Y, origin.Y), Mathf.Max(max.Z, origin.Z));
+			var origin = tufts[k].Origin;
+			var basis = tufts[k].Basis;
+			for (int row = 0; row < 3; row++)
+			{
+				int at = k * 12 + row * 4;
+				buffer[at] = basis[0][row];
+				buffer[at + 1] = basis[1][row];
+				buffer[at + 2] = basis[2][row];
+				buffer[at + 3] = origin[row];
+			}
+			min = min.Min(origin);
+			max = max.Max(origin);
 		}
 
-		// Instances are in world space and the node sits at the origin, so the AABB is world
-		// space too. Padded by a tuft's size since the bounds above only cover their origins.
+		// Tufts are in world space and the node sits at the origin, so the AABB is world space too.
+		// Padded by a tuft's size since the bounds above only cover their origins.
 		const float tuftExtent = 1.5f;
-		mm.CustomAabb = new Aabb(
+		var bounds = new Aabb(
 			min - new Vector3(tuftExtent, 0f, tuftExtent),
 			(max - min) + new Vector3(tuftExtent * 2f, tuftExtent, tuftExtent * 2f));
 
-		var node = new MultiMeshInstance3D();
-		node.Multimesh = mm;
-		node.MaterialOverride = _grassMaterial;
-		node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-		return node;
+		return new MultiMeshInstance3D
+		{
+			Multimesh = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				Mesh = _grass3,
+				InstanceCount = tufts.Count,
+				Buffer = buffer,
+				CustomAabb = bounds,
+			},
+			MaterialOverride = _grassMaterial,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			// Measured to the middle of the chunk: its nearest tufts have to be gone by then as well.
+			VisibilityRangeEnd = GRASS_FADE_END + bounds.Size.Length() / 2f,
+		};
 	}
 
 	private Node3D PreparePlainBlock(MapBlock[][] map, int i, int j)
@@ -842,8 +872,8 @@ public partial class Plains : Node3D, IGameMap
 		terrain.Mesh = mesh;
 		terrain.CreateConvexCollision();
 
-		// Scatter this block's grass tufts into the map-wide list. They are committed to a
-		// single MultiMesh in BuildGrass() once every block has been visited.
+		// Scatter this block's grass tufts into its chunk's list, which becomes a MultiMesh in
+		// BuildGrassChunk() once the chunk's blocks have all been visited.
 		// Seeded from the block coordinates so every peer builds the identical level.
 		const int grassPerSubBlock = 256;
 		if (grassInstances == null)

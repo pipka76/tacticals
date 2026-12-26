@@ -30,6 +30,8 @@ public partial class MinimapView : TextureRect
 		public string MarkId;
 		/// <summary>A small extra icon at the top-left (a soldier's parachute); null for none.</summary>
 		public Texture2D Badge;
+		/// <summary>A pin (waypoint): its tip at the bottom stands on the spot, and it never groups with others.</summary>
+		public bool Pin;
 	}
 
 	/// <summary>One drawn icon: one or more MapIcons of a kind, close enough here to share it.</summary>
@@ -128,6 +130,7 @@ public partial class MinimapView : TextureRect
 		SetFog(null);
 		foreach (var icon in _icons.GetChildren())
 			icon.QueueFree();
+		_iconParts.Clear();
 	}
 
 	/// <summary>Dims what no unit of ours sees (FogOfWar.Texture, laid over the map area); null for none.</summary>
@@ -199,18 +202,19 @@ public partial class MinimapView : TextureRect
 			foreach (var member in group.Members)
 				alpha = Mathf.Max(alpha, member.Alpha);
 
-			var icon = GetIcon(i);
+			var parts = GetIcon(i);
+			var icon = parts.Icon;
 			icon.Texture = first.Texture;
 			// Self-modulate only, so the count stays white.
 			icon.SelfModulate = new Color(first.Color, alpha);
 			icon.Size = size;
-			icon.Position = group.Local - size / 2f;
+			icon.Position = group.Local - (first.Pin ? new Vector2(size.X / 2f, size.Y) : size / 2f);
 			icon.MouseFilter = InteractiveIcons ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
 			icon.Visible = true;
 			group.Rect = new Rect2(icon.Position, size);
 
 			// Same badge for the whole group: grouping keeps icons with different badges apart.
-			var badge = icon.GetNode<TextureRect>("Badge");
+			var badge = parts.Badge;
 			badge.Visible = first.Badge != null;
 			if (badge.Visible)
 			{
@@ -220,19 +224,27 @@ public partial class MinimapView : TextureRect
 				badge.Position = new Vector2(-size.X * 0.45f, -size.Y * 0.35f);
 			}
 
-			var count = icon.GetNode<Label>("Count");
+			var count = parts.Count;
 			count.Visible = group.Members.Count > 1;
 			if (count.Visible)
 			{
-				count.Text = group.Members.Count.ToString();
+				if (parts.Shown != group.Members.Count)
+				{
+					parts.Shown = group.Members.Count;
+					count.Text = parts.Shown.ToString();
+				}
 				count.Modulate = new Color(1f, 1f, 1f, alpha);
-				count.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(size.X * 0.5f)));
-				count.AddThemeConstantOverride("outline_size", Mathf.Max(2, Mathf.RoundToInt(size.X * 0.12f)));
+				if (parts.SizedFor != size.X)
+				{
+					parts.SizedFor = size.X;
+					count.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(size.X * 0.5f)));
+					count.AddThemeConstantOverride("outline_size", Mathf.Max(2, Mathf.RoundToInt(size.X * 0.12f)));
+				}
 			}
 		}
 
-		for (int i = _drawn.Count; i < _icons.GetChildCount(); i++)
-			_icons.GetChild<Control>(i).Visible = false;
+		for (int i = _drawn.Count; i < _iconParts.Count; i++)
+			_iconParts[i].Icon.Visible = false;
 	}
 
 	/// <summary>
@@ -252,7 +264,7 @@ public partial class MinimapView : TextureRect
 			foreach (var group in _drawn)
 			{
 				var first = group.Members[0];
-				if (first.Texture == item.Texture && first.Color == item.Color && first.Badge == item.Badge
+				if (!item.Pin && first.Texture == item.Texture && first.Color == item.Color && first.Badge == item.Badge
 					&& Mathf.Abs(first.Alpha - item.Alpha) < 0.3f
 					&& group.Local.DistanceTo(local) <= distance)
 				{
@@ -286,13 +298,26 @@ public partial class MinimapView : TextureRect
 		return group;
 	}
 
-	private TextureRect GetIcon(int index)
+	/// <summary>One icon's nodes, and what its count was last set to: setting it again every frame is work and garbage.</summary>
+	private class IconParts
 	{
-		if (index < _icons.GetChildCount())
-			return _icons.GetChild<TextureRect>(index);
+		public TextureRect Icon, Badge;
+		public Label Count;
+		public int Shown;
+		public float SizedFor;
+	}
+
+	private readonly List<IconParts> _iconParts = new();
+
+	private IconParts GetIcon(int index)
+	{
+		if (index < _iconParts.Count)
+			return _iconParts[index];
 
 		var icon = IconScene.Instantiate<TextureRect>();
 		_icons.AddChild(icon);
-		return icon;
+		var parts = new IconParts { Icon = icon, Badge = icon.GetNode<TextureRect>("Badge"), Count = icon.GetNode<Label>("Count") };
+		_iconParts.Add(parts);
+		return parts;
 	}
 }

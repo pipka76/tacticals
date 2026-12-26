@@ -4,6 +4,9 @@ using Godot;
 
 public class GameUtils
 {
+    /// <summary>The dedicated server. Asked once: DisplayServer.GetName() makes a new string every time.</summary>
+    public static readonly bool IsHeadless = DisplayServer.GetName() == "headless";
+
     /// <summary>
     /// Generates a rectangular grid of Vector2 positions such that `center` is at the grid's center.
     /// </summary>

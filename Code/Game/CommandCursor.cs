@@ -48,18 +48,20 @@ public partial class CommandCursor : Node3D
     /// Redraws the marker for this frame. Pass the same terrain hit the command handlers use, so
     /// what the player aims at and what the click resolves to cannot drift apart.
     /// </summary>
-    public void Render(CommandMode mode, bool hasHover, Vector3 hitPos, Vector3 hitNormal, float cameraDistance, bool canFire = true)
+    public void Render(CommandMode mode, bool hasHover, Vector3 hitPos, Vector3 hitNormal, float cameraDistance, bool canFire = true, Color waypointColor = default)
     {
         if (_overlay == null)
             return;
 
         _overlay.Begin();
 
-        if (hasHover && TryGetModeColor(mode, out var color))
+        if (hasHover && (TryGetModeColor(mode, out var color) || mode == CommandMode.Waypoint))
         {
             float radius = BASE_RADIUS * Mathf.Clamp(cameraDistance / REF_DISTANCE, 1f, MAX_SCALE);
             // Fire and Smoke are not about walking there: greyed out when nobody can reach the spot.
-            color = mode is CommandMode.Fire or CommandMode.Smoke
+            // Nor is a waypoint: always in the colour of the pin to come.
+            color = mode == CommandMode.Waypoint ? waypointColor
+                : mode is CommandMode.Fire or CommandMode.Smoke
                 ? (canFire ? color : NO_FIRE_COLOR)
                 : TintByTerrain(color, new Vector2(hitPos.X, hitPos.Z));
 

@@ -78,6 +78,21 @@ public partial class Spotting : Node
 	// Server / offline.
 	private readonly Dictionary<TeamMembership, TeamKnowledge> _knowledge = new();
 	private double _tick;
+	// Filled anew every tick; kept so that they aren't garbage every tick.
+	private readonly List<TeamEntity> _units = new();
+	private readonly HashSet<TeamEntity> _hideable = new();
+	private static readonly HashSet<ulong> Present = new();
+	private static readonly List<TeamEntity> SeenNow = new();
+	private static readonly List<ulong> Ids = new();
+
+	/// <summary>A copy to go through while the original is changed; good until the next one is asked for.</summary>
+	private static List<ulong> CopyOf<T>(Dictionary<ulong, T>.KeyCollection keys)
+	{
+		Ids.Clear();
+		foreach (var id in keys)
+			Ids.Add(id);
+		return Ids;
+	}
 
 	// Network client: the marks of our team, as last received.
 	private readonly List<EnemyMark> _received = new();
@@ -184,13 +199,17 @@ public partial class Spotting : Node
 			return;
 		_tick = TickSeconds;
 
-		var units = new List<TeamEntity>();
-		foreach (var entity in Main3d.Current.Map.GetEntities())
+		var units = _units;
+		units.Clear();
+		foreach (var entity in Main3d.Current.Map.Entities)
 			if (KindOf(entity).HasValue)
 				units.Add(entity);
 
 		// Everything the fog of war can hide: crates and structures too.
-		var hideable = new HashSet<TeamEntity>(Main3d.Current.Map.GetEntities());
+		var hideable = _hideable;
+		hideable.Clear();
+		foreach (var entity in Main3d.Current.Map.Entities)
+			hideable.Add(entity);
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
 			if (node is TeamEntity structure)
 				hideable.Add(structure);
@@ -299,8 +318,10 @@ public partial class Spotting : Node
 	private static void UpdateShown(TeamMembership team, TeamKnowledge known, HashSet<TeamEntity> entities,
 		List<TeamEntity> spotters, List<ILookout> posts)
 	{
-		var present = new HashSet<ulong>();
-		var seenNow = new List<TeamEntity>();
+		var present = Present;
+		var seenNow = SeenNow;
+		present.Clear();
+		seenNow.Clear();
 		foreach (var entity in entities)
 		{
 			var id = entity.GetInstanceId();
@@ -338,10 +359,10 @@ public partial class Spotting : Node
 					known.Shown[man.GetInstanceId()] = 0f;
 		}
 
-		foreach (var id in new List<ulong>(known.Shown.Keys))
+		foreach (var id in CopyOf(known.Shown.Keys))
 			if (!present.Contains(id))
 				known.Shown.Remove(id);
-		foreach (var id in new List<ulong>(known.Remembered.Keys))
+		foreach (var id in CopyOf(known.Remembered.Keys))
 			if (!present.Contains(id))
 				known.Remembered.Remove(id);
 	}
@@ -375,8 +396,7 @@ public partial class Spotting : Node
 		List<TeamEntity> spotters, List<ILookout> posts)
 	{
 		// Age what we have; expired marks go.
-		var ids = new List<ulong>(known.Marks.Keys);
-		foreach (var id in ids)
+		foreach (var id in CopyOf(known.Marks.Keys))
 		{
 			var mark = known.Marks[id];
 			mark.Age += TickSeconds;
@@ -396,7 +416,7 @@ public partial class Spotting : Node
 			if (enemy.IsMemberOf(TeamMembership.NEUTRAL) && enemy.Owner == team && IsAlive(enemy))
 			{
 				known.HandledDead.Remove(id);
-				known.Marks[id] = new EnemyMark { Id = enemy.Name, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Parked };
+				known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Parked };
 				continue;
 			}
 
@@ -418,7 +438,7 @@ public partial class Spotting : Node
 					bool ourKill = enemy.LastHitBy == team;
 					if (sawIt || ourKill)
 					{
-						known.Marks[id] = new EnemyMark { Id = enemy.Name, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Dead };
+						known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Dead };
 						continue;
 					}
 				}
@@ -434,7 +454,7 @@ public partial class Spotting : Node
 			{
 				known.Marks[id] = new EnemyMark
 				{
-					Id = enemy.Name,
+					Id = enemy.NameText,
 					Kind = KindOf(enemy).Value,
 					Position = position,
 					State = MarkState.Spotted,

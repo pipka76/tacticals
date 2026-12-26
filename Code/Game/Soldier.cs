@@ -175,6 +175,7 @@ public partial class Soldier : MovableTeamEntity
 		_selectorObject = GetNode<Node3D>("SelectionRing");
 		_synchronizer = GetNode<MultiplayerSynchronizer>("ServerSynchronizer");
 		_animPlayer = GetNode<AnimationPlayer>("AnimationPlayer");
+		_animPlayer.AnimationFinished += _ => _playing = null;
 		_parachute = GetNodeOrNull<Node3D>("Parachute");
 		_binoculars = GetNodeOrNull<Node3D>("GeneralSkeleton/HeadAttachment/Binoculars");
 		// Just a prop: the model's -col collider would sit on layer 1 (ground, bullets) at his face.
@@ -341,27 +342,11 @@ public partial class Soldier : MovableTeamEntity
 
     private void HandlePatrol(double delta)
 	{
-		var moveTo = GetPatrolCheckpoint();
-		if (moveTo == null)
-			return;
-
-        var globalPositionFlat = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
-
-		// Skip past any checkpoints we are already standing on. Bounded by the checkpoint count:
-		// a lone checkpoint under our feet (or several bunched together) would otherwise spin here
-		// forever, since the walk wraps around and never runs out.
-		for (int guard = _patrolCheckpoints.Count;
-		     guard > 0 && (moveTo.Value - globalPositionFlat).Length() <= 1f;
-		     guard--)
-		{
-			moveTo = GetPatrolCheckpoint(true);
-		}
-
-		if ((moveTo.Value - globalPositionFlat).Length() > 1f)
+		if (TryGetPatrolTarget(1f, out var moveTo))
 		{
 			// NOTE: the Degenerate early-out skips HandleLookout/CheckForEnemies below. That is
 			// pre-existing behaviour, preserved here deliberately - changing it is a separate call.
-			var step = StepTowards(moveTo.Value, delta, MOVE_SPEED, out var steer, out _);
+			var step = StepTowards(moveTo, delta, MOVE_SPEED, out var steer, out _);
 			if (step == StepResult.Degenerate)
 				return;
 
@@ -783,15 +768,17 @@ public partial class Soldier : MovableTeamEntity
 	}
 
 	/// <summary>In the air the patrol waits for the landing, replacing whatever order waits there.</summary>
-	public override void OnBeginPatrol()
+	public override void Patrol(IReadOnlyList<Vector2> points)
 	{
 		if (!IsAirborne)
 		{
-			base.OnBeginPatrol();
+			base.Patrol(points);
 			return;
 		}
+		if (_teamMembership == TeamMembership.NEUTRAL || points == null || points.Count == 0)
+			return;
 
-		TakePreparedPatrol();
+		SetPatrolRoute(points);
 		ClearPendingStates();
 		EnqueueState(TeamEntityStates.PATROL);
 	}
@@ -960,44 +947,13 @@ public partial class Soldier : MovableTeamEntity
 	{
 		var space = GetWorld3D().DirectSpaceState;
 
-		// Broad phase: overlap sphere
-		var sphere = new SphereShape3D { Radius = radius };
-
-		var shapeQuery = new PhysicsShapeQueryParameters3D
-		{
-			Shape = sphere,
-			Transform = new Transform3D(Basis.Identity, GlobalPosition),
-			// Set to whatever layers your "units" exist on
-			CollisionMask = 0b0110, 
-			CollideWithAreas = true,
-			CollideWithBodies = true
-		};
-
-		// Increase if needed; 32 is fine for your scale
-		var hits = space.IntersectShape(shapeQuery, 32);
-
 		Node3D? best = null;
 		float bestD2 = float.PositiveInfinity;
 
 		var myEye = GlobalPosition + Vector3.Up * 1.4f; // “eye” height
 
-		foreach (var h in hits)
+		foreach (var entity in Sight.Targets)
 		{
-			if (!h.TryGetValue("collider", out var cv))
-				continue;
-
-			if (cv.AsGodotObject() is not Node hitNode)
-				continue;
-
-			// Walk up to your root entity type
-			TeamEntity? entity = null;
-			for (Node n = hitNode; n != null; n = n.GetParent())
-			{
-				if (n is TeamEntity te) { entity = te; break; }
-			}
-			if (entity == null)
-				continue;
-
 			if (entity == this) 
 				continue;
 			
@@ -1006,6 +962,9 @@ public partial class Soldier : MovableTeamEntity
 
 			// Filter enemies: by whose it is, so an enemy's empty tank (a decoy) counts too.
 			if (!entity.IsHostileTo(_teamMembership))
+				continue;
+
+			if (!Sight.IsInRange(entity, GlobalPosition, radius))
 				continue;
 
 			var enemyPos = AimPointOf(entity);
@@ -1172,7 +1131,7 @@ public partial class Soldier : MovableTeamEntity
 	/// </summary>
 	private void UpdateSounds(double delta)
 	{
-		if (DisplayServer.GetName() == "headless" || !IsVisibleInTree()
+		if (GameUtils.IsHeadless || !IsVisibleInTree()
 			|| IsInState(TeamEntityStates.TERMINATED) || IsInState(TeamEntityStates.BOARDED) || IsInState(TeamEntityStates.PARACHUTE))
 		{
 			_stepLastPos = null;
@@ -1229,12 +1188,22 @@ public partial class Soldier : MovableTeamEntity
 			GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SPOT_FOV, SPOT_RANGE, exclude);
 	}
 
+	/// <summary>What _animPlayer is playing, null once it has run out (Idle doesn't loop). Kept here: asking it makes a new string.</summary>
+	private string _playing;
+
+	private void PlayAnimation(string name)
+	{
+		if (_playing == name)
+			return;
+		_playing = name;
+		_animPlayer.Play(name);
+	}
+
     private void HandleAnimation()
 	{
 		if (IsInState(TeamEntityStates.ONTHEWAY) || IsInState(TeamEntityStates.PATROL))
 		{
-			if (_animPlayer.CurrentAnimation != "Walking")
-				_animPlayer.Play("Walking");
+			PlayAnimation("Walking");
 		}
 
 		// Walking up to get in, or waiting under a landing heli: from his synced position, so
@@ -1242,9 +1211,7 @@ public partial class Soldier : MovableTeamEntity
 		if (IsInState(TeamEntityStates.BOARDING))
 		{
 			var moved = new Vector2(GlobalPosition.X - _animLastPos.X, GlobalPosition.Z - _animLastPos.Z).LengthSquared() > 0.0001f;
-			var anim = moved ? "Walking" : "Idle";
-			if (_animPlayer.CurrentAnimation != anim)
-				_animPlayer.Play(anim);
+			PlayAnimation(moved ? "Walking" : "Idle");
 		}
 		_animLastPos = GlobalPosition;
 
@@ -1259,21 +1226,20 @@ public partial class Soldier : MovableTeamEntity
 		// The binoculars to his face (no animation of their own yet); from synced NetBinoculars.
 		if (_binoculars != null)
 			_binoculars.Visible = NetBinoculars && !IsInState(TeamEntityStates.TERMINATED);
-		if (IsInState(TeamEntityStates.PARACHUTE) && _animPlayer.CurrentAnimation != "Idle")
-			_animPlayer.Play("Idle");
+		if (IsInState(TeamEntityStates.PARACHUTE))
+			PlayAnimation("Idle");
 
 		if (IsInState(TeamEntityStates.IDLE) || IsInState(TeamEntityStates.BUILDING) || IsInState(TeamEntityStates.ARMING)
 			|| IsInState(TeamEntityStates.SPOT))
 		{
-			if (_animPlayer.CurrentAnimation != "Idle")
-				_animPlayer.Play("Idle");
+			PlayAnimation("Idle");
 			if (RaycastToTerrain(out var gnd, out _))
 				GlobalPosition = new Vector3(GlobalPosition.X, gnd.Y, GlobalPosition.Z);
 		}
 
 		// Whatever he boarded puts him where he belongs - no snapping him to the ground here, a
 		// tower holds him up in its cabin. He may still be in view, at a gun, so not mid-stride.
-		if (IsInState(TeamEntityStates.BOARDED) && _animPlayer.CurrentAnimation != "Idle")
-			_animPlayer.Play("Idle");
+		if (IsInState(TeamEntityStates.BOARDED))
+			PlayAnimation("Idle");
 	}
 }

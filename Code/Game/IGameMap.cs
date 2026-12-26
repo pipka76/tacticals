@@ -14,6 +14,8 @@ public interface IGameMap
     FlowFieldManager PathField { get; }
 
     IEnumerable<TeamEntity> GetEntities(TeamMembership? memberOf = null);
+    /// <summary>All of them, without anything made anew (EntityList): for what runs every frame.</summary>
+    TeamEntity[] Entities { get; }
     /// <summary>Spawns the local player, owned by this peer (1 when offline).</summary>
     Player SpawnPlayer(Vector2 globalFlatPosition, TeamMembership team = TeamMembership.BLUE);
     public void SpawnEntity(Node3D entity, Vector2 globalFlatPosition);

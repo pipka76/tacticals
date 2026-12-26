@@ -14,12 +14,13 @@ using tacticals.Code.Game;
 /// (IGameMap.Bases), blinking while it is being captured, and on each enemy base our units have seen.
 /// Icons of a kind that overlap are drawn as one with a count (MinimapView); on the big map they
 /// can be clicked or boxed to select, and Space / P + click give move / patrol orders (Player).
-/// At the bottom in the middle sits the command palette (CommandPalette) while units are selected
-/// or any of our guns is manned (artillery Fire is team-wide):
+/// At the bottom in the middle sits the command palette (CommandPalette), always there in a
+/// level (waypoints need no selection, and artillery Fire is team-wide):
 /// every command in its fixed slot with its number key, the armed one lit, those not every
 /// selected unit can take faded out, those without behaviour yet greyed. Player says what to show (SetCommands); a click on an icon picks it like its key.
+/// Under the corner map runs the notification feed (NotificationFeed): enemies newly spotted, enemies killed and our vehicles lost.
 /// Over the battlefield it floats the same icons over our units, and what a crate holds over each one
-/// ours drags (OverheadIcons).
+/// we can see (OverheadIcons). The player's waypoints stand on it and on the maps (WaypointMarkers).
 /// Layout, icon template and icon textures live in BattleHud.tscn / MinimapView.tscn.
 /// </summary>
 public partial class BattleHud : Control
@@ -38,6 +39,8 @@ public partial class BattleHud : Control
 	[Export] public Texture2D FlagIcon;
 	/// <summary>The villagers' camp (IGameMap.Camp), known to everyone from the start: PrepareForBattleMenu shows it too.</summary>
 	[Export] public Texture2D CampIcon;
+	/// <summary>A waypoint the player pinned, on the maps and the battlefield, and the palette button for it.</summary>
+	[Export] public Texture2D WaypointIcon;
 	[ExportGroup("Command palette")]
 	[Export] public Texture2D MoveIcon;
 	[Export] public Texture2D PatrolIcon;
@@ -58,6 +61,8 @@ public partial class BattleHud : Control
 	[Export] public Color FriendlyColor = new(0.2f, 0.6f, 1f);
 	[Export] public Color EnemyColor = new(0.87f, 0.21f, 0.25f);
 	[Export] public Color CampColor = new(1f, 0.85f, 0.5f);
+	/// <summary>Icon over a crate lying about; one being pulled is in its team's colour.</summary>
+	[Export] public Color CrateColor = new(1f, 1f, 1f);
 	/// <summary>Our units that are selected (so they don't group with the unselected ones either).</summary>
 	[Export] public Color SelectedColor = new(0.7f, 0.95f, 1f);
 	/// <summary>Opacity of an enemy we lost sight of, at its last seen position.</summary>
@@ -67,6 +72,18 @@ public partial class BattleHud : Control
 
 	private Control _cornerFrame;
 	private MinimapView _cornerMap;
+	private NotificationFeed _feed;
+	/// <summary>Enemies already announced as spotted, by mark id, for as long as they have a mark.</summary>
+	private readonly HashSet<string> _announced = new();
+	private readonly HashSet<string> _marked = new();
+	/// <summary>Enemies already announced as killed, by mark id, while their skull stands.</summary>
+	private readonly HashSet<string> _announcedKills = new();
+	private readonly HashSet<string> _killMarks = new();
+	/// <summary>Our working vehicles, empty ones too, by instance id, to notice when one is lost.</summary>
+	private readonly Dictionary<ulong, TeamEntity> _ours = new();
+	private readonly HashSet<string> _parked = new();
+	/// <summary>A copy of _ours to go through while taking out of it.</summary>
+	private readonly List<KeyValuePair<ulong, TeamEntity>> _oursNow = new();
 	private Control _bigMap;
 	private MinimapView _bigMapView;
 	private TeamMembership? _team;
@@ -74,6 +91,9 @@ public partial class BattleHud : Control
 	public TeamMembership? Team => _team;
 	/// <summary>Enemy bases our units have had in view, by position: they stay on the map.</summary>
 	private readonly HashSet<Vector2> _foundBases = new();
+	/// <summary>The player's own pins, known to nobody else.</summary>
+	private readonly List<(Vector3 World, bool Red)> _waypoints = new();
+	private readonly WaypointMarkers _markers = new();
 	private const ulong BASE_BLINK_MS = 400;
 	private readonly OverheadIcons _overhead = new();
 	/// <summary>When each dead soldier was first seen dead (msec), by instance id.</summary>
@@ -86,13 +106,17 @@ public partial class BattleHud : Control
 	private readonly HashSet<CommandMode> _paletteAvailable = new();
 	private CommandMode _paletteArmed = CommandMode.None;
 	private bool _paletteShown;
+	private bool _paletteWaypointRed;
 	/// <summary>Seconds left over the smoke icon, while nobody selected has one ready.</summary>
 	private Label _smokeWait;
-	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed;
+	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed, _slotArmedRed;
 
-	/// <summary>The mouse is over the command palette: a click there is not a battlefield click.</summary>
-	public bool IsPointerOverPalette => Visible && _palette.Visible
-		&& _palette.GetGlobalRect().HasPoint(GetViewport().GetMousePosition());
+	/// <summary>The mouse is over the command palette or a notification: a click there is not a battlefield click.</summary>
+	public bool IsPointerOverControls => IsPointerOverFeed || (Visible && _palette.Visible
+		&& _palette.GetGlobalRect().HasPoint(GetViewport().GetMousePosition()));
+
+	/// <summary>The mouse is over a notification under the corner map.</summary>
+	public bool IsPointerOverFeed => _feed.IsPointerOver;
 
 	/// <summary>The big map is open: the mouse belongs to it, not to the battlefield.</summary>
 	public bool IsMapOpen => Visible && _bigMap.Visible;
@@ -105,6 +129,8 @@ public partial class BattleHud : Control
 		Current = this;
 		_cornerFrame = GetNode<Control>("MinimapArea/MinimapFrame");
 		_cornerMap = GetNode<MinimapView>("MinimapArea/MinimapFrame/Margin/Minimap");
+		_feed = GetNode<NotificationFeed>("Notifications");
+		_cornerFrame.ItemRectChanged += PlaceFeed;
 		_bigMap = GetNode<Control>("BigMap");
 		_bigMapView = GetNode<MinimapView>("BigMap/BigMapArea/BigMapFrame/Margin/Map");
 		_palette = GetNode<Control>("CommandPalette");
@@ -112,22 +138,25 @@ public partial class BattleHud : Control
 		_slotNormal = SlotStyle(new Color(0.12f, 0.12f, 0.12f, 0.85f));
 		_slotHover = SlotStyle(new Color(0.25f, 0.25f, 0.25f, 0.9f));
 		_slotArmed = SlotStyle(new Color(FriendlyColor, 0.55f));
+		_slotArmedRed = SlotStyle(new Color(EnemyColor, 0.7f));
 		_palette.Visible = false;
 	}
 
 	/// <summary>
 	/// What the command palette shows: every command in its fixed slot (CommandPalette.ORDER), those
 	/// in <paramref name="available"/> usable, <paramref name="armed"/> lit; nothing while
-	/// <paramref name="show"/> is false (no unit selected). Called by Player every frame; only
+	/// <paramref name="show"/> is false (no level). An armed waypoint button is lit in
+	/// the colour of its next pin (<paramref name="waypointRed"/>). Called by Player every frame; only
 	/// rebuilds on a change.
 	/// </summary>
-	public void SetCommands(bool show, IReadOnlySet<CommandMode> available, CommandMode armed)
+	public void SetCommands(bool show, IReadOnlySet<CommandMode> available, CommandMode armed, bool waypointRed = false)
 	{
-		if (show == _paletteShown && armed == _paletteArmed && _paletteAvailable.SetEquals(available))
+		if (show == _paletteShown && armed == _paletteArmed && waypointRed == _paletteWaypointRed && _paletteAvailable.SetEquals(available))
 			return;
 
 		_paletteShown = show;
 		_paletteArmed = armed;
+		_paletteWaypointRed = waypointRed;
 		_paletteAvailable.Clear();
 		_paletteAvailable.UnionWith(available);
 
@@ -180,9 +209,13 @@ public partial class BattleHud : Control
 			TooltipText = mode + (key != null ? $" ({CommandPalette.KeyOf(slot)} / {key})" : $" ({CommandPalette.KeyOf(slot)})")
 				+ (!implemented ? " - not available yet" : !available ? " - not for the selected units" : ""),
 		};
-		var normal = armed ? _slotArmed : _slotNormal;
+		var lit = mode == CommandMode.Waypoint && _paletteWaypointRed ? _slotArmedRed : _slotArmed;
+		if (mode == CommandMode.Waypoint)
+			button.TooltipText = $"Waypoint ({CommandPalette.KeyOf(slot)}) - blue, again for red, again to stop. "
+				+ "Click the ground or the map (M) to pin one, click a pin to remove it";
+		var normal = armed ? lit : _slotNormal;
 		button.AddThemeStyleboxOverride("normal", normal);
-		button.AddThemeStyleboxOverride("hover", armed ? _slotArmed : _slotHover);
+		button.AddThemeStyleboxOverride("hover", armed ? lit : _slotHover);
 		button.AddThemeStyleboxOverride("pressed", _slotArmed);
 		button.AddThemeStyleboxOverride("disabled", _slotNormal);
 		button.Disabled = !enabled;
@@ -254,6 +287,7 @@ public partial class BattleHud : Control
 		CommandMode.Deploy => DeployIcon,
 		CommandMode.Build => BuildIcon,
 		CommandMode.Smoke => SmokeIcon,
+		CommandMode.Waypoint => WaypointIcon,
 		_ => null,
 	};
 
@@ -268,10 +302,57 @@ public partial class BattleHud : Control
 		Show();
 	}
 
+	/// <summary>Keeps the feed right under the corner map, whose height follows the window's width.</summary>
+	private void PlaceFeed()
+	{
+		_feed.OffsetTop = _cornerFrame.GetGlobalRect().End.Y - GlobalPosition.Y + 8f;
+		_feed.SetMapWidth(_cornerFrame.Size.X);
+	}
+
 	/// <summary>The local player's team; only its units are drawn on the minimap.</summary>
 	public void SetTeam(TeamMembership team)
 	{
 		_team = team;
+	}
+
+	/// <summary>
+	/// A click with the waypoint command, on the big map if it is open, else on the battlefield: takes
+	/// away the pin under the mouse, or else pins a new one at <paramref name="world"/> (null for no ground there).
+	/// </summary>
+	public void ClickWaypoint(Vector2 screen, Vector3? world, bool red)
+	{
+		if (IsMapOpen ? RemovePinOnMap(screen) : RemovePinOnGround(screen))
+			return;
+		// The sea round the map is no place for one: the maps couldn't show it.
+		var size = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
+		if (world is { } at && new Rect2(Vector2.Zero, size).HasPoint(new Vector2(at.X, at.Z)))
+			_waypoints.Add((at, red));
+	}
+
+	/// <summary>The colour of a blue or red waypoint.</summary>
+	public Color WaypointColor(bool red) => red ? EnemyColor : FriendlyColor;
+
+	private bool RemovePinOnGround(Vector2 screen)
+	{
+		var camera = GetViewport().GetCamera3D();
+		int index = camera != null ? WaypointMarkers.IndexAt(camera, _waypoints, screen) : -1;
+		if (index >= 0)
+			_waypoints.RemoveAt(index);
+		return index >= 0;
+	}
+
+	private bool RemovePinOnMap(Vector2 screen)
+	{
+		var local = _bigMapView.ScreenToLocal(screen);
+		for (int i = _bigMapView.DrawnIcons.Count - 1; i >= 0; i--)
+		{
+			var icon = _bigMapView.DrawnIcons[i];
+			if (!icon.Members[0].Pin || !icon.Rect.HasPoint(local))
+				continue;
+			_waypoints.RemoveAll(w => new Vector2(w.World.X, w.World.Z) == icon.Members[0].World);
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>The map key: opens or closes the big map.</summary>
@@ -286,6 +367,7 @@ public partial class BattleHud : Control
 		(open ? _cornerMap : _bigMapView).SetRoutes(null);
 		_bigMap.Visible = open;
 		_cornerFrame.Visible = !open;
+		_feed.Visible = !open;
 	}
 
 	public void Close()
@@ -295,6 +377,12 @@ public partial class BattleHud : Control
 		_team = null;
 		_deaths.Clear();
 		_foundBases.Clear();
+		_announced.Clear();
+		_announcedKills.Clear();
+		_ours.Clear();
+		_waypoints.Clear();
+		_markers.Clear();
+		_feed.Clear();
 		_overhead.Clear();
 		_cornerMap.Clear();
 		_bigMapView.Clear();
@@ -307,7 +395,10 @@ public partial class BattleHud : Control
 			return;
 
 		CollectIcons();
+		AnnounceEnemies();
+		AnnounceLosses();
 		UpdateOverheadIcons();
+		_markers.Update(_waypoints, WaypointIcon, WaypointColor(false), WaypointColor(true));
 		var worldSize = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		var view = _bigMap.Visible ? _bigMapView : _cornerMap;
 		view.Draw(_icons, worldSize);
@@ -350,6 +441,13 @@ public partial class BattleHud : Control
 
 		if (map.Camp is { } camp)
 			_icons.Add(CampMark(camp));
+
+		// Under the units, so a pin never keeps one from being clicked.
+		foreach (var (world, red) in _waypoints)
+			_icons.Add(new MinimapView.MapIcon
+			{
+				Texture = WaypointIcon, World = new Vector2(world.X, world.Z), Color = WaypointColor(red), Alpha = 1f, Pin = true,
+			});
 
 		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
 		{
@@ -429,6 +527,84 @@ public partial class BattleHud : Control
 		}
 	}
 
+	/// <summary>
+	/// A notification for each enemy that comes into view, and for each the team killed or saw die. One
+	/// lost and seen again while its mark still stands is no news; once the mark has expired, it is.
+	/// </summary>
+	private void AnnounceEnemies()
+	{
+		if (!_team.HasValue || Main3d.Current.Map == null)
+			return;
+
+		_marked.Clear();
+		_killMarks.Clear();
+		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
+		{
+			if (mark.State == Spotting.MarkState.Dead)
+			{
+				_killMarks.Add(mark.Id);
+				if (_announcedKills.Add(mark.Id))
+					_feed.Push(SkullIcon, mark.Kind == Spotting.MarkKind.Soldier ? "Enemy soldier killed"
+						: $"Enemy {mark.Kind.ToString().ToLower()} destroyed", EnemyColor, mark.Position);
+				continue;
+			}
+			if (mark.State is not (Spotting.MarkState.Spotted or Spotting.MarkState.Lost))
+				continue;
+			_marked.Add(mark.Id);
+			if (mark.State == Spotting.MarkState.Spotted && _announced.Add(mark.Id))
+				_feed.Push(IconFor(mark.Kind), $"{mark.Kind} spotted", EnemyColor, mark.Position);
+		}
+		_announced.IntersectWith(_marked);
+		_announcedKills.IntersectWith(_killMarks);
+	}
+
+	/// <summary>
+	/// A notification for each vehicle of ours that is wrecked, empty ones too - not for soldiers, whose
+	/// skulls on the map are enough. A wreck goes neutral, so
+	/// they are remembered from while they were alive; one the enemy got into is no longer ours to lose.
+	/// </summary>
+	private void AnnounceLosses()
+	{
+		var map = Main3d.Current.Map;
+		if (!_team.HasValue || map == null)
+			return;
+
+		_parked.Clear();
+		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
+			if (mark.State == Spotting.MarkState.Parked)
+				_parked.Add(mark.Id);
+
+		foreach (var entity in map.Entities)
+		{
+			if (entity is Soldier || !Spotting.KindOf(entity).HasValue || entity.IsInState(TeamEntityStates.TERMINATED))
+				continue;
+			if (entity.IsMemberOf(_team.Value)
+				|| (entity.IsMemberOf(TeamMembership.NEUTRAL) && _parked.Contains(entity.NameText)))
+				_ours[entity.GetInstanceId()] = entity;
+		}
+
+		_oursNow.Clear();
+		foreach (var ours in _ours)
+			_oursNow.Add(ours);
+		foreach (var (id, entity) in _oursNow)
+		{
+			if (!IsInstanceValid(entity) || entity.IsQueuedForDeletion())
+			{
+				_ours.Remove(id);
+			}
+			else if (entity.IsInState(TeamEntityStates.TERMINATED))
+			{
+				_ours.Remove(id);
+				_feed.Push(SkullIcon, $"{Spotting.KindOf(entity)} lost", FriendlyColor,
+					new Vector2(entity.GlobalPosition.X, entity.GlobalPosition.Z));
+			}
+			else if (!entity.IsMemberOf(_team.Value) && !entity.IsMemberOf(TeamMembership.NEUTRAL))
+			{
+				_ours.Remove(id);
+			}
+		}
+	}
+
 	/// <summary>The minimap icon floating over each of our units on the battlefield (OverheadIcons).</summary>
 	private void UpdateOverheadIcons()
 	{
@@ -442,25 +618,27 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// Our units with their kind's icon (and badge), and the crates ours drag with what they hold -
-	/// or that our heli dropped, with the parachute badge while they come down.
+	/// Our units with their kind's icon (and badge), and every crate the fog of war lets us see with what
+	/// it holds: in the colour of who pulls it or whose heli dropped it (with the parachute badge while
+	/// it comes down), CrateColor while it just lies there.
 	/// </summary>
-	private IEnumerable<(TeamEntity, Texture2D, Texture2D)> OverheadIconsOf(TeamMembership team, IGameMap map)
+	private IEnumerable<(TeamEntity, Texture2D, Texture2D, Color?)> OverheadIconsOf(TeamMembership team, IGameMap map)
 	{
 		foreach (var entity in map.GetEntities(team))
 		{
 			var kind = Spotting.KindOf(entity);
 			if (kind.HasValue)
-				yield return (entity, IconFor(kind.Value), BadgeFor(entity));
+				yield return (entity, IconFor(kind.Value), BadgeFor(entity), null);
 		}
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
 		{
-			if (node is not Crate crate)
+			// Online one out of sight isn't here at all; offline it is only fogged.
+			if (node is not Crate crate || crate.IsFogged)
 				continue;
-			if (crate.FallingFor == team)
-				yield return (crate, OverheadIcons.CrateIcon(crate.Content), ParachuteIcon);
-			else if (crate.Dragger is { } dragger && IsInstanceValid(dragger) && dragger.IsMemberOf(team))
-				yield return (crate, OverheadIcons.CrateIcon(crate.Content), null);
+			var holder = crate.FallingFor
+				?? (crate.Dragger is { } dragger && IsInstanceValid(dragger) ? dragger.Team : null);
+			Color? color = holder is not { } by ? CrateColor : by == team ? null : EnemyColor;
+			yield return (crate, OverheadIcons.CrateIcon(crate.Content), crate.FallingFor.HasValue ? ParachuteIcon : null, color);
 		}
 	}
 

@@ -8,8 +8,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	private bool _processEnabled;
 	private float _draggingBeginTime;
 	private bool _possibleDragging;
-	/// <summary>The left button went down on the command palette: until it is let go, it isn't a battlefield click.</summary>
-	private bool _pressOnPalette;
+	/// <summary>The left button went down on the command palette or a notification: until it is let go, it isn't a battlefield click.</summary>
+	private bool _pressOnHud;
 	
 	private const float ZOOM_STEP = 2f;       // degrees per scroll notch
 	private const float MIN_FOV   = 5f;      // tightest zoom
@@ -94,6 +94,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	/// reads and resets it.
 	/// </summary>
 	public int PaletteSlotPressed = -1;
+	/// <summary>World XZ the camera should look at (a clicked notification), or null. Player reads and resets it.</summary>
+	public Vector2? LookAtRequest;
     public float CameraFov = 50f;
 	/// <summary>Camera pitch in radians, despite the name - see AdjustFov.</summary>
 	public float CameraDegX = Mathf.DegToRad(MIN_CAMERA_DEG);
@@ -197,7 +199,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		var viewport = GetViewport();
 		float width = viewport.GetVisibleRect().Size.X;
 		bool mapOpen = BattleHud.Current?.IsMapOpen == true;
-		if (width > 0f && !mapOpen)
+		// Nor while pointing at a notification: they sit at that edge.
+		if (width > 0f && !mapOpen && BattleHud.Current?.IsPointerOverFeed != true)
 		{
 			float edge = width * EDGE_YAW_PERCENT;
 			float mouseX = viewport.GetMousePosition().X;
@@ -238,10 +241,10 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			IsDragging = false;
 		
 //		if (!IsDragging)
-			// A click on the command palette is the palette's, not the battlefield's.
+			// A click on the command palette or a notification is theirs, not the battlefield's.
 			if (Input.IsActionJustPressed("select_entity"))
-				_pressOnPalette = BattleHud.Current?.IsPointerOverPalette == true;
-			IsSelecting = Input.IsActionPressed("select_entity") && !_pressOnPalette;
+				_pressOnHud = BattleHud.Current?.IsPointerOverControls == true;
+			IsSelecting = Input.IsActionPressed("select_entity") && !_pressOnHud;
 			IsMoveArmy = Input.IsActionPressed("move_army");
 			IsBoarding = Input.IsActionPressed("board_entity");
 			IsExiting = Input.IsActionPressed("exit_entity");
@@ -312,9 +315,9 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		else if (IsBuilding) Mode = CommandMode.Build;
 		else if (IsFiring) Mode = CommandMode.Fire;
 		else if (IsSmoking) Mode = CommandMode.Smoke;
-		// The big map lets only route commands through, like the held keys above.
+		// The big map lets only route commands and waypoints through, like the held keys above.
 		else if (ArmedMode != CommandMode.None
-			&& (BattleHud.Current?.IsMapOpen != true || CommandPalette.IsRoute(ArmedMode)))
+			&& (BattleHud.Current?.IsMapOpen != true || CommandPalette.WorksOnMap(ArmedMode)))
 			Mode = ArmedMode;
 		else if (IsSelecting) Mode = CommandMode.Select;
 		else Mode = CommandMode.None;

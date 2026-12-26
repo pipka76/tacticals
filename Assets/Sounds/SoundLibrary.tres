@@ -36,6 +36,7 @@
 [ext_resource type="AudioStream" uid="uid://cwwcx76hp2e7x" path="res://Assets/Sounds/soldier/walk/single_fake_grass_001_78707.mp3" id="sold_walk_5"]
 [ext_resource type="AudioStream" uid="uid://deym54s5vf2oy" path="res://Assets/Sounds/soldier/walk/single_fake_grass_002_78708.mp3" id="sold_walk_6"]
 [ext_resource type="AudioStream" uid="uid://dtun3v5l0fcgp" path="res://Assets/Sounds/soldier/walk/single_step_on_dry_crunchy_grass_001_89427.mp3" id="sold_walk_7"]
+[ext_resource type="AudioStream" path="res://Assets/Sounds/notification.wav" id="17_notify"]
 
 [sub_resource type="Resource" id="Resource_f6aq7"]
 script = ExtResource("3_jljoi")
@@ -216,7 +217,20 @@ Id = &"soldier_radio"
 Event = SubResource("Resource_radio_event")
 metadata/_custom_type_script = "uid://c1jqklaqamamg"
 
+[sub_resource type="Resource" id="Resource_notify_event"]
+script = ExtResource("3_jljoi")
+Variations = Array[AudioStream]([ExtResource("17_notify")])
+VolumeDb = -8.0
+CooldownSeconds = 0.4
+metadata/_custom_type_script = "uid://db1acjl4ofgp1"
+
+[sub_resource type="Resource" id="Resource_notify"]
+script = ExtResource("1_1gbm7")
+Id = &"notification"
+Event = SubResource("Resource_notify_event")
+metadata/_custom_type_script = "uid://c1jqklaqamamg"
+
 [resource]
 script = ExtResource("2_kovan")
-Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot"), SubResource("Resource_artfire"), SubResource("Resource_artimpact"), SubResource("Resource_rifle"), SubResource("Resource_radio")])
+Sounds = Array[ExtResource("1_1gbm7")]([SubResource("Resource_jljoi"), SubResource("Resource_oxhqc"), SubResource("Resource_5uw71"), SubResource("Resource_j0c8u"), SubResource("Resource_t0kma"), SubResource("Resource_dcwsl"), SubResource("Resource_f4vbe"), SubResource("Resource_m6usm"), SubResource("Resource_v4mxj"), SubResource("Resource_stoke"), SubResource("Resource_mgshot"), SubResource("Resource_artfire"), SubResource("Resource_artimpact"), SubResource("Resource_rifle"), SubResource("Resource_radio"), SubResource("Resource_notify")])
 metadata/_custom_type_script = "uid://doimqsddt711p"

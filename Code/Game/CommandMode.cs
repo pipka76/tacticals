@@ -18,5 +18,7 @@ public enum CommandMode
     Spot,
     Deploy,
     Land,
-    Smoke
+    Smoke,
+    /// <summary>Palette only: pins the player's own waypoints, on the big map or the battlefield. No order to anyone.</summary>
+    Waypoint
 }

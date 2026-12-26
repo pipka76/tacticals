@@ -21,8 +21,11 @@ public partial class Player : Node3D
 	private float _patrolCmdCooldown;
 	/// <summary>Waypoints collected while "move_army" is held, committed on release.</summary>
 	private readonly List<Vector3> _moveWaypoints = new List<Vector3>();
+	private readonly List<Vector3> _patrolWaypoints = new List<Vector3>();
 	private CommandCursor _commandCursor;
 	private bool _explosionPrewarmed;
+	/// <summary>While the waypoint command is armed: the next pin is red, not blue.</summary>
+	private bool _waypointRed;
 	/// <summary>The commands every selected unit can take; the palette dims the others.</summary>
 	private readonly HashSet<CommandMode> _paletteCommon = new HashSet<CommandMode>();
 	private readonly HashSet<CommandMode> _unitCommands = new HashSet<CommandMode>();
@@ -164,29 +167,14 @@ public partial class Player : Node3D
 				// Tinted red by Soldier._Ready.
 				enemySoldier.SetMembership(TeamMembership.RED, true);
 				map.SpawnEntity(enemySoldier, new Vector2(133 - i*18, 76 + i*30));
-				if (i == 2 || i == 1)
+				// Two of them round the same circuit from its other half.
+				var circuit = new Vector2[]
 				{
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(135, 0, 75));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(80, 0, 75));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(76.3f, 0, 115));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(76.3f, 0, 167));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(120, 0, 167));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(120, 0, 125));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(135, 0, 125));
-                }
-                else
-				{
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(120, 0, 167));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(120, 0, 125));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(135, 0, 125));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(135, 0, 75));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(80, 0, 75));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(76.3f, 0, 115));
-                    ((Soldier)enemySoldier).AddPatrolCheckpoint(new Vector3(76.3f, 0, 167));
-                }
-                ((Soldier)enemySoldier).OnBeginPatrol();
-                ((Soldier)enemySoldier).SetNewState(TeamEntityStates.PATROL);
-            }
+					new(135, 75), new(80, 75), new(76.3f, 115), new(76.3f, 167), new(120, 167), new(120, 125), new(135, 125),
+				};
+				int first = i == 2 || i == 1 ? 0 : 4;
+				((Soldier)enemySoldier).Patrol(circuit.Skip(first).Concat(circuit.Take(first)).ToArray());
+			}
 
             // var tank = GD.Load<PackedScene>("res://Scenes/Game/Tank.tscn");
             // var t = (TeamEntity)tank.Instantiate();
@@ -397,6 +385,24 @@ public partial class Player : Node3D
 			this.Position += new Vector3(shift.X, 0f, shift.Y);
 	}
 
+	/// <summary>
+	/// Slides the rig so the camera looks at this ground point, keeping zoom and yaw. The camera rides
+	/// at a height over the ground under the rig, which changes with the move, so it closes in by half steps (whole ones swing to and fro on a slope).
+	/// </summary>
+	private void LookAtGround(IGameMap map, Vector3 target)
+	{
+		for (int i = 0; i < 24; i++)
+		{
+			_inputs.SetGroundLevel(GroundHeightNear(map, new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z)));
+			_godCamera.Position = new Vector3(_godCamera.Position.X, _inputs.CameraY, _godCamera.Position.Z);
+			var cam = _godCamera.GlobalPosition;
+			var forward = -_godCamera.GlobalBasis.Z;
+			// The pitch stays between -15 and -60 degrees (PlayerInput), so forward.Y is never 0.
+			var look = cam + forward * ((target.Y - cam.Y) / forward.Y);
+			this.Position += new Vector3(target.X - look.X, 0f, target.Z - look.Z) * 0.5f;
+		}
+	}
+
 	// Called every frame. 'delta' is the elapsed time since the previous frame.
 	/// <summary>
 	/// Draws a blast once just behind the ground in the middle of the view, hidden by it, so the
@@ -463,7 +469,7 @@ public partial class Player : Node3D
 		}
 		else if (_inputs.IsSelecting)
 		{
-			// PlayerInput lets only move, patrol and select through while the big map is open.
+			// PlayerInput lets only move, patrol, waypoint and select through while the big map is open.
 			bool issued = false;
 			switch (_inputs.Mode)
 			{
@@ -477,6 +483,11 @@ public partial class Player : Node3D
 				case CommandMode.Smoke: issued = HandleSmokeCommand(); break;
 				case CommandMode.Deploy: issued = HandleDeployCommand(); break;
 				case CommandMode.Land: issued = HandleLandCommand(); break;
+				// On the press only: held, it would put pins and take them away again.
+				case CommandMode.Waypoint when !_wasSelecting:
+					BattleHud.Current?.ClickWaypoint(GetViewport().GetMousePosition(),
+						_hasHover ? _hoverPos : null, _waypointRed);
+					break;
 			}
 
 			// A one-click command from the palette is done once its click gave the order: the button
@@ -504,6 +515,8 @@ public partial class Player : Node3D
         // Show the route being laid down while the button is held (debug overlay only).
         if ((_inputs.IsMoveArmy || _inputs.ArmedMode == CommandMode.Move) && _moveWaypoints.Count > 0)
 	        GameDebug.Current?.RegisterPath(_moveWaypoints.ToArray(), false);
+        if ((_inputs.IsPatrolArmy || _inputs.ArmedMode == CommandMode.Patrol) && _patrolWaypoints.Count > 0)
+	        GameDebug.Current?.RegisterPatrolPath(_patrolWaypoints.ToArray());
 
 		if (_inputs.MapToggle)
 		{
@@ -515,6 +528,18 @@ public partial class Player : Node3D
         }
 		
 		this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)delta * CAM_MOVE_SPEED;
+		// Right click on the big map: look at that spot and close the map.
+		if (bigMap != null && _hasHover && Input.IsActionJustPressed("context_menu"))
+		{
+			LookAtGround(map, _hoverPos);
+			// Deferred: PlayerInput runs after this and, with the map already closed, would take the
+			// same right click for a cancel.
+			Callable.From(map.ToggleMinimap).CallDeferred();
+		}
+		// A clicked notification: the same jump.
+		if (map != null && _inputs.LookAtRequest is { } spot)
+			LookAtGround(map, new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
+		_inputs.LookAtRequest = null;
 		if (map != null)
 			KeepViewOnMap(map);
 
@@ -530,7 +555,7 @@ public partial class Player : Node3D
 					CommandMode.Smoke => SmokeScreens.Current.NearestReady(SelectedUnits(map), _hoverPos) is { } thrower
 						&& SmokeScreens.FlatDistance(thrower.GlobalPosition, _hoverPos) <= SmokeScreens.RANGE,
 					_ => true,
-				});
+				}, BattleHud.Current?.WaypointColor(_waypointRed) ?? default);
 	}
 
 	/// <summary>
@@ -571,6 +596,10 @@ public partial class Player : Node3D
 		if (smokeWait <= 0f)
 			_paletteCommon.Add(CommandMode.Smoke);
 
+		// Waypoints are the player's own notes, whatever is selected (or nothing).
+		if (map != null)
+			_paletteCommon.Add(CommandMode.Waypoint);
+
 		int slot = _inputs.PaletteSlotPressed;
 		_inputs.PaletteSlotPressed = -1;
 		var armed = _inputs.ArmedMode;
@@ -583,15 +612,21 @@ public partial class Player : Node3D
 			// Slots are fixed: a key whose command these units can't take does nothing. Any other
 			// pick ends the armed command; the same one again just ends it.
 			var picked = CommandPalette.ORDER[slot];
-			if (_paletteCommon.Contains(picked) && CommandPalette.IsImplemented(picked))
+			if (picked == CommandMode.Waypoint && armed == picked && !_waypointRed)
+			{
+				// Blue first, the same key again red, once more off.
+				_waypointRed = true;
+			}
+			else if (_paletteCommon.Contains(picked) && CommandPalette.IsImplemented(picked))
 			{
 				Disarm();
+				_waypointRed = false;
 				if (picked != armed)
 					_inputs.ArmedMode = picked;
 			}
 		}
 
-		BattleHud.Current?.SetCommands(any || canFire, _paletteCommon, _inputs.ArmedMode);
+		BattleHud.Current?.SetCommands(map != null, _paletteCommon, _inputs.ArmedMode, _waypointRed);
 		BattleHud.Current?.SetSmokeWait(float.IsFinite(smokeWait) ? smokeWait : 0f);
 	}
 
@@ -617,59 +652,37 @@ public partial class Player : Node3D
 			HandlePatrolMode();
 	}
 
-    private void HandlePatrolMode()
-    {
-        // Collect selected movable entities
-        var map = GetParent().GetParent() as IGameMap;
-        var selected = new List<MovableTeamEntity>();
-        if (map != null)
-        {
-            foreach (var entity in map.GetEntities(_myTeam))
-            {
-                if (!entity.IsSelected)
-                    continue;
-                if (entity is MovableTeamEntity m)
-                    selected.Add(m);
-            }
-        }
+	/// <summary>
+	/// Fired when "patrol_army" is released (or the armed command ends): sends the selected units
+	/// round the collected points. Without a click there is no order.
+	/// </summary>
+	private void HandlePatrolMode()
+	{
+		if (_patrolWaypoints.Count == 0)
+			return;
 
-        if (selected.Count == 0)
-            return;
+		var points = _patrolWaypoints.Select(p => new Vector2(p.X, p.Z)).ToArray();
+		_patrolWaypoints.Clear();
 
-        BattleCommands.Current.BeginPatrol(_myTeam, selected);
-    }
+		if (GetParent().GetParent() is not IGameMap map)
+			return;
 
-    private void HandlePatrolCommand()
-    {
-        if ((Time.GetTicksMsec() / 1000f - _patrolCmdCooldown) <= CLICK_COOLDOWN)
-            return;
+		var selected = map.GetEntities(_myTeam).Where(e => e.IsSelected && e is MovableTeamEntity).ToList();
+		if (selected.Count > 0)
+			BattleCommands.Current.Patrol(_myTeam, selected, points);
+	}
 
-        if (!_hasHover)
-            return;
+	private void HandlePatrolCommand()
+	{
+		if ((Time.GetTicksMsec() / 1000f - _patrolCmdCooldown) <= CLICK_COOLDOWN)
+			return;
 
-        var whereTo3 = _hoverPos;
+		if (!_hasHover || _patrolWaypoints.Count >= BattleCommands.MAX_ROUTE_POINTS)
+			return;
 
-        // Collect selected movable entities
-        var map = GetParent().GetParent() as IGameMap;
-        var selected = new List<MovableTeamEntity>();
-        if (map != null)
-        {
-            foreach (var entity in map.GetEntities(_myTeam))
-            {
-                if (!entity.IsSelected)
-                    continue;
-                if (entity is MovableTeamEntity m)
-                    selected.Add(m);
-            }
-        }
-
-        if (selected.Count == 0)
-            return;
-
-        _patrolCmdCooldown = Time.GetTicksMsec() / 1000f;
-
-        BattleCommands.Current.AddPatrolCheckpoint(_myTeam, selected, whereTo3);
-    }
+		_patrolCmdCooldown = Time.GetTicksMsec() / 1000f;
+		_patrolWaypoints.Add(_hoverPos);
+	}
 
 	/// <summary>
 	/// Plain select clicks, worked on press and release rather than every held frame: a press
@@ -915,7 +928,7 @@ public partial class Player : Node3D
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN)
 			return;
 
-		if (!_hasHover)
+		if (!_hasHover || _moveWaypoints.Count >= BattleCommands.MAX_ROUTE_POINTS)
 			return;
 
 		_moveToCooldown = Time.GetTicksMsec() / 1000f;

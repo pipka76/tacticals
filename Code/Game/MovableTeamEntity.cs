@@ -10,7 +10,7 @@ public partial class MovableTeamEntity : TeamEntity
     protected const float ARRIVE_SLOW_RADIUS = 2.0f;    // start slowing down near slot
     protected const float MIN_SPEED_FACTOR = 0.25f;     // never fully stop while moving
     protected Vector2 _moveToCoords;
-    protected List<Vector3> _preparePatrolCheckpoints = new List<Vector3>();
+    // Flat (height 0), like every distance measured to them.
     protected List<Vector3> _patrolCheckpoints = new List<Vector3>();
     private int _patrolCheckpointsIndex = 0;
 
@@ -128,7 +128,14 @@ public partial class MovableTeamEntity : TeamEntity
 
         var patrol = NetPatrolPath;
         if (patrol.Length > 1)
-            debug.RegisterPatrolPath(patrol);
+        {
+            // The circuit is flat; draw it on the ground.
+            var map = Main3d.Current?.Map;
+            var path = new Vector3[patrol.Length];
+            for (int i = 0; i < patrol.Length; i++)
+                path[i] = patrol[i] with { Y = map?.GetTerrainHeight(new Vector2(patrol[i].X, patrol[i].Z)) ?? 0f };
+            debug.RegisterPatrolPath(path);
+        }
     }
 
     /// <summary>Outcome of a single StepTowards call. Callers treat the two failures differently.</summary>
@@ -199,6 +206,8 @@ public partial class MovableTeamEntity : TeamEntity
     }
 
     private readonly ContextSteering _steering = new();
+    /// <summary>Made once: a string turned into a StringName is garbage every frame.</summary>
+    private static readonly StringName AirUnit = EntityGroup.AIR_UNIT;
 
     /// <summary>How this unit type steers round obstacles (ContextSteering): body, look-ahead, what it minds.</summary>
     protected virtual SteeringProfile Steering => SteeringProfile.Infantry;
@@ -251,7 +260,7 @@ public partial class MovableTeamEntity : TeamEntity
     /// </summary>
     protected virtual float TerrainSpeedFactor()
     {
-        if (IsInGroup(EntityGroup.AIR_UNIT))
+        if (IsInGroup(AirUnit))
             return 1f;
 
         var pathField = Main3d.Current?.Map?.PathField;
@@ -296,36 +305,65 @@ public partial class MovableTeamEntity : TeamEntity
         RotateTowards(new Vector3(waypoints[0].X, 0, waypoints[0].Y));
     }
 
-    public virtual void AddPatrolCheckpoint(Vector3 point)
+    /// <summary>
+    /// Sends the unit round <paramref name="points"/>, over and over, until another order. A direct
+    /// player order: anything still queued is discarded. No points, no order - it carries on.
+    /// </summary>
+    public virtual void Patrol(IReadOnlyList<Vector2> points)
     {
-        _preparePatrolCheckpoints.Add(point);
-    }
+        if (_teamMembership == TeamMembership.NEUTRAL || points == null || points.Count == 0)
+            return;
 
-    public virtual void OnBeginPatrol()
-    {
-        TakePreparedPatrol();
+        ClearPendingStates();
+        SetPatrolRoute(points);
         SetNewState(TeamEntityStates.PATROL);
     }
 
-    /// <summary>The checkpoints collected with AddPatrolCheckpoint become the patrol route.</summary>
-    protected void TakePreparedPatrol()
+    protected void SetPatrolRoute(IReadOnlyList<Vector2> points)
     {
         _patrolCheckpointsIndex = 0;
         _patrolCheckpoints.Clear();
-        _patrolCheckpoints.AddRange(_preparePatrolCheckpoints);
-        _preparePatrolCheckpoints.Clear();
+        foreach (var point in points)
+            _patrolCheckpoints.Add(new Vector3(point.X, 0, point.Y));
     }
 
-    protected Vector3? GetPatrolCheckpoint(bool next = false)
+    /// <summary>
+    /// How near a checkpoint a vehicle turns to the next: loose, so several on the same circuit
+    /// don't jam over the exact spot.
+    /// </summary>
+    protected const float VEHICLE_CHECKPOINT_REACH = 4f;
+
+    /// <summary>
+    /// The checkpoint to head for now, past any within <paramref name="reach"/> already. False when
+    /// all of them are (a lone checkpoint reached, or several bunched together): nowhere to go.
+    /// </summary>
+    protected bool TryGetPatrolTarget(float reach, out Vector3 target)
     {
-        if (_patrolCheckpoints.Count == 0) return null;
+        var here = new Vector3(GlobalPosition.X, 0, GlobalPosition.Z);
+        for (int i = 0; i < _patrolCheckpoints.Count; i++)
+        {
+            target = _patrolCheckpoints[_patrolCheckpointsIndex];
+            if ((target - here).Length() > reach)
+                return true;
+            _patrolCheckpointsIndex = (_patrolCheckpointsIndex + 1) % _patrolCheckpoints.Count;
+        }
 
-        // Advance first, then wrap. Wrapping before the increment let the last checkpoint step
-        // the index to Count and index past the end of the list.
-        if (next) _patrolCheckpointsIndex++;
-        if (_patrolCheckpointsIndex >= _patrolCheckpoints.Count)
-            _patrolCheckpointsIndex = 0;
+        target = here;
+        return false;
+    }
 
-        return _patrolCheckpoints[_patrolCheckpointsIndex];
+    /// <summary>A patrol never ends by itself, so getting out ends it rather than waiting behind it.</summary>
+    public override void OrderExit(Vector2 whereTo)
+    {
+        if (IsInState(TeamEntityStates.PATROL))
+        {
+            ClearPendingStates();
+            SetNewState(TeamEntityStates.IDLE);
+        }
+        else if (IsPending(TeamEntityStates.PATROL))
+            // A heli still climbing to its patrol.
+            ClearPendingStates();
+
+        base.OrderExit(whereTo);
     }
 }

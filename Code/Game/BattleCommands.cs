@@ -28,6 +28,9 @@ public partial class BattleCommands : Node
 	/// <summary>Allowance on it when the order is carried out: they may have moved while the player was placing.</summary>
 	private const float CRATE_REACH_SLACK = 5f;
 
+	/// <summary>The most points a route (move, patrol) may have, a player's or a bot's.</summary>
+	public const int MAX_ROUTE_POINTS = 64;
+
 	// Offline the local peer is the server too.
 	private bool IsLocal => Multiplayer.IsServer();
 
@@ -45,22 +48,15 @@ public partial class BattleCommands : Node
 			RpcId(1, nameof(MoveRpc), paths, legs, ends);
 	}
 
-	public void AddPatrolCheckpoint(TeamMembership team, IReadOnlyList<TeamEntity> units, Vector3 point)
+	/// <summary>Every unit goes round <paramref name="points"/>, over and over, until another order.</summary>
+	public void Patrol(TeamMembership team, IReadOnlyList<TeamEntity> units, IReadOnlyList<Vector2> points)
 	{
 		var paths = PathsOf(units);
+		var route = points.ToArray();
 		if (IsLocal)
-			DoAddPatrolCheckpoint(team, paths, point);
+			DoPatrol(team, paths, route);
 		else
-			RpcId(1, nameof(AddPatrolCheckpointRpc), paths, point);
-	}
-
-	public void BeginPatrol(TeamMembership team, IReadOnlyList<TeamEntity> units)
-	{
-		var paths = PathsOf(units);
-		if (IsLocal)
-			DoBeginPatrol(team, paths);
-		else
-			RpcId(1, nameof(BeginPatrolRpc), paths);
+			RpcId(1, nameof(PatrolRpc), paths, route);
 	}
 
 	/// <summary>
@@ -179,22 +175,15 @@ public partial class BattleCommands : Node
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
 	private void MoveRpc(string[] paths, Vector2[] legs, Vector2[] ends)
 	{
-		if (TryGetSenderTeam(out var team))
+		if (TryGetSenderTeam(out var team) && IsValidRoute(legs) && ends.All(p => p.IsFinite()))
 			DoMove(team, paths, legs, ends);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
-	private void AddPatrolCheckpointRpc(string[] paths, Vector3 point)
+	private void PatrolRpc(string[] paths, Vector2[] points)
 	{
-		if (TryGetSenderTeam(out var team))
-			DoAddPatrolCheckpoint(team, paths, point);
-	}
-
-	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
-	private void BeginPatrolRpc(string[] paths)
-	{
-		if (TryGetSenderTeam(out var team))
-			DoBeginPatrol(team, paths);
+		if (TryGetSenderTeam(out var team) && IsValidRoute(points))
+			DoPatrol(team, paths, points);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer)]
@@ -271,6 +260,10 @@ public partial class BattleCommands : Node
 			DoArm(team, paths, cratePath);
 	}
 
+	/// <summary>A route from a client: not endless, and real places.</summary>
+	private static bool IsValidRoute(Vector2[] points) =>
+		points.Length <= MAX_ROUTE_POINTS && points.All(p => p.IsFinite());
+
 	private bool TryGetSenderTeam(out TeamMembership team)
 	{
 		team = TeamMembership.NEUTRAL;
@@ -294,8 +287,6 @@ public partial class BattleCommands : Node
 
 	#region Bots (game server)
 
-	/// <summary>The most points a bot's route may have.</summary>
-	private const int MAX_BOT_POINTS = 64;
 	/// <summary>Room between the units of a bot's group where they form up: on foot, and with a vehicle among them.</summary>
 	private const float BOT_SPACING = 3f;
 	private const float BOT_VEHICLE_SPACING = 10f;
@@ -309,7 +300,7 @@ public partial class BattleCommands : Node
 	{
 		if (!Multiplayer.IsServer() || BattleReferee.Current?.AcceptsOrders == false || BattleReferee.Current?.IsOut(team) == true)
 			return false;
-		if (order?.Points == null || order.Units == null || order.Points.Count > MAX_BOT_POINTS)
+		if (order?.Points == null || order.Units == null || order.Points.Count > MAX_ROUTE_POINTS)
 			return false;
 
 		var points = order.Points.Select(p => new Vector2(p.X, p.Y)).ToArray();
@@ -329,9 +320,7 @@ public partial class BattleCommands : Node
 				DoMove(team, paths, points[..^1], GameUtils.BuildRingScatterSlots(points[^1], paths.Length, spacing).ToArray());
 				return true;
 			case BotOrderKind.Patrol:
-				foreach (var point in points)
-					DoAddPatrolCheckpoint(team, paths, new Vector3(point.X, 0, point.Y));
-				DoBeginPatrol(team, paths);
+				DoPatrol(team, paths, points);
 				return true;
 			case BotOrderKind.Board:
 				DoBoard(team, paths, BotPath(order.Target));
@@ -365,7 +354,7 @@ public partial class BattleCommands : Node
 
 		for (int i = 0; i < paths.Length; i++)
 		{
-			if (FindOwned(team, paths[i]) is not MovableTeamEntity unit)
+			if (FindMovable(team, paths[i]) is not { } unit)
 				continue;
 
 			var route = new List<Vector2>(legs) { ends[i] };
@@ -373,16 +362,10 @@ public partial class BattleCommands : Node
 		}
 	}
 
-	private void DoAddPatrolCheckpoint(TeamMembership team, string[] paths, Vector3 point)
+	private void DoPatrol(TeamMembership team, string[] paths, Vector2[] points)
 	{
 		foreach (var path in paths)
-			(FindOwned(team, path) as MovableTeamEntity)?.AddPatrolCheckpoint(point);
-	}
-
-	private void DoBeginPatrol(TeamMembership team, string[] paths)
-	{
-		foreach (var path in paths)
-			(FindOwned(team, path) as MovableTeamEntity)?.OnBeginPatrol();
+			FindMovable(team, path)?.Patrol(points);
 	}
 
 	private void DoBoard(TeamMembership team, string[] paths, string targetPath)
@@ -572,6 +555,16 @@ public partial class BattleCommands : Node
 			return null;
 
 		return level.GetNodeOrNull<T>(path);
+	}
+
+	/// <summary>
+	/// The team's unit if it can be sent anywhere: not dead, nor inside something - it may have got
+	/// in while the player was still laying the route.
+	/// </summary>
+	private static MovableTeamEntity FindMovable(TeamMembership team, string path)
+	{
+		return FindOwned(team, path) is MovableTeamEntity unit
+			&& !unit.IsInState(TeamEntityStates.TERMINATED) && !unit.IsInState(TeamEntityStates.BOARDED) ? unit : null;
 	}
 
 	private static TeamEntity FindOwned(TeamMembership team, string path)

@@ -6,10 +6,11 @@ namespace tacticals.Code.Game;
 /// changes meaning; those not every selected unit can take (TeamEntity.AddCommands) are dimmed.
 /// Fire is the exception: a team-wide artillery order, lit while any of the team's guns is manned
 /// whatever is selected (Player.UpdatePalette). So is Smoke: lit while any selected unit has one ready.
+/// Waypoint is no order at all: always lit, it puts blue or red pins on the ground or the big map.
 /// </summary>
 public static class CommandPalette
 {
-    /// <summary>Most used first. Slot i is number key i+1, the tenth 0 (KeyOf).</summary>
+    /// <summary>Most used first. Slot i is number key i+1, the tenth 0, the eleventh T (KeyOf).</summary>
     public static readonly CommandMode[] ORDER =
     {
         CommandMode.Move,
@@ -22,13 +23,14 @@ public static class CommandPalette
         CommandMode.Deploy,
         CommandMode.Build,
         CommandMode.Smoke,
+        CommandMode.Waypoint,
     };
 
-    /// <summary>The number keys command_1..command_N; one per entry of ORDER.</summary>
+    /// <summary>The keys command_1..command_N; one per entry of ORDER.</summary>
     public static int SlotCount => ORDER.Length;
 
-    /// <summary>The number key of a slot, as written on it.</summary>
-    public static string KeyOf(int slot) => ((slot + 1) % 10).ToString();
+    /// <summary>The key of a slot, as written on it.</summary>
+    public static string KeyOf(int slot) => slot == 10 ? "T" : ((slot + 1) % 10).ToString();
 
     /// <summary>
     /// Shown greyed out and can't be armed until it has behaviour. Every command has some now;
@@ -54,6 +56,9 @@ public static class CommandPalette
             _ => null,
         };
     }
+
+    /// <summary>What can be given on the big map; the others need the battlefield itself.</summary>
+    public static bool WorksOnMap(CommandMode mode) => IsRoute(mode) || mode == CommandMode.Waypoint;
 
     /// <summary>Move and Patrol collect clicks into a route and are sent when the command ends.</summary>
     public static bool IsRoute(CommandMode mode)

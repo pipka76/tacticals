@@ -18,6 +18,19 @@ public readonly record struct SightCone(Vector3 Eye, Vector2 Direction, float Fo
 /// </summary>
 public static class Sight
 {
+    /// <summary>Layers 2 and 3, People and Equipment: what counts as a target for those looking out.</summary>
+    private const uint TARGET_LAYERS = 0b0110;
+
+    /// <summary>
+    /// Every entity of the level, to look for targets among (then <see cref="IsInRange"/>). A plain
+    /// loop, not a physics overlap query: that made 10 KB of garbage a look and stopped at 32 hits.
+    /// </summary>
+    public static TeamEntity[] Targets => Main3d.Current?.Map?.Entities ?? Array.Empty<TeamEntity>();
+
+    /// <summary>Whether <paramref name="entity"/> is a person or equipment whose body reaches within <paramref name="radius"/> of <paramref name="center"/>.</summary>
+    public static bool IsInRange(TeamEntity entity, Vector3 center, float radius) =>
+        (entity.CollisionLayer & TARGET_LAYERS) != 0 && entity.IsBodyWithin(center, radius);
+
     /// <summary>
     /// Nearest entity within <paramref name="radius"/> of <paramref name="eye"/> that
     /// <paramref name="accept"/> lets through. Only people and equipment are considered; accept is
@@ -25,33 +38,13 @@ public static class Sight
     /// </summary>
     public static TeamEntity FindNearest(Node3D from, Vector3 eye, float radius, Func<TeamEntity, bool> accept)
     {
-        var space = from.GetWorld3D().DirectSpaceState;
-        var shapeQuery = new PhysicsShapeQueryParameters3D
-        {
-            Shape = new SphereShape3D { Radius = radius },
-            Transform = new Transform3D(Basis.Identity, eye),
-            CollisionMask = 0b0110,
-            CollideWithAreas = true,
-            CollideWithBodies = true
-        };
-
         TeamEntity best = null;
         float bestD2 = float.PositiveInfinity;
 
-        foreach (var h in space.IntersectShape(shapeQuery, 32))
+        foreach (var entity in Targets)
         {
-            if (!h.TryGetValue("collider", out var cv) || cv.AsGodotObject() is not Node hitNode)
-                continue;
-
-            TeamEntity entity = null;
-            for (Node n = hitNode; n != null; n = n.GetParent())
-                if (n is TeamEntity te) { entity = te; break; }
-
-            if (entity == null)
-                continue;
-
             var d2 = eye.DistanceSquaredTo(entity.GlobalPosition);
-            if (d2 >= bestD2 || !accept(entity))
+            if (d2 >= bestD2 || !IsInRange(entity, eye, radius) || !accept(entity))
                 continue;
 
             best = entity;

@@ -124,6 +124,15 @@ public partial class TeamEntity : CharacterBody3D
     /// <summary>Whether an order is waiting behind the current state.</summary>
     protected bool HasPendingStates => _entityStateQueue.Count > 0;
 
+    /// <summary>Whether <paramref name="state"/> is among the orders waiting.</summary>
+    protected bool IsPending(TeamEntityStates state)
+    {
+        foreach (var pending in _entityStateQueue)
+            if (pending.Item1 == state)
+                return true;
+        return false;
+    }
+
     protected Tuple<TeamEntityStates, object> GetNextState()
     {
         if (_entityStateQueue.Count == 0)
@@ -326,7 +335,7 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     private void ShowWreck()
     {
-        if (!BurnsWhenWrecked || !IsInsideTree() || DisplayServer.GetName() == "headless")
+        if (!BurnsWhenWrecked || !IsInsideTree() || GameUtils.IsHeadless)
             return;
 
         WreckFire.Start(this, BlastSize * 0.6f);
@@ -394,32 +403,76 @@ public partial class TeamEntity : CharacterBody3D
     {
         const float VIEWDISTANCE = 200f;
 
-        var from = GlobalPosition + Vector3.Up * VIEWDISTANCE/2;
-        var to   = GlobalPosition - Vector3.Up * VIEWDISTANCE;
-
-        var space = GetWorld3D().DirectSpaceState;
-
-        var query = new PhysicsRayQueryParameters3D
+        // A node kept for it rather than a space query: units ask every frame, and a query leaves
+        // its parameters, exclude list and result dictionary behind for the garbage collector.
+        // It never hits its parent, this entity.
+        if (_groundRay == null)
         {
-            From = from,
-            To = to,
-            CollisionMask = 1,
-            // Optional but recommended if you're raycasting from the entity itself
-            Exclude = new Godot.Collections.Array<Rid>(_ownTerrainColliders) { GetRid() }
-        };
+            _groundRay = new RayCast3D
+            {
+                Name = "GroundRay",
+                Enabled = false,   // cast by hand below
+                TopLevel = true,
+                CollisionMask = 1,
+                TargetPosition = Vector3.Down * VIEWDISTANCE * 1.5f,
+            };
+            foreach (var own in _ownTerrainColliders)
+                _groundRay.AddExceptionRid(own);
+            AddChild(_groundRay);
+        }
 
-        var result = space.IntersectRay(query);
-
-        if (result.Count == 0)
+        _groundRay.GlobalPosition = GlobalPosition + Vector3.Up * VIEWDISTANCE / 2;
+        _groundRay.ForceRaycastUpdate();
+        if (!_groundRay.IsColliding())
         {
             hitPos = default;
             hitNormal = default;
             return false;
         }
 
-        hitPos = (Vector3)result["position"];
-        hitNormal = (Vector3)result["normal"];
+        hitPos = _groundRay.GetCollisionPoint();
+        hitNormal = _groundRay.GetCollisionNormal();
         return true;
+    }
+
+    private RayCast3D _groundRay;
+
+    private string _nameText;
+    /// <summary>Its Name, which stays the same once it is in the level: asking the node makes a new string every time.</summary>
+    public string NameText => _nameText ??= Name;
+
+    private bool _bodyBoxLooked;
+    private CollisionShape3D _bodyBox;
+    private Vector3 _bodyBoxHalf;
+
+    /// <summary>Whether its body (the box collider; its origin without one) reaches within <paramref name="radius"/> of <paramref name="point"/>.</summary>
+    public bool IsBodyWithin(Vector3 point, float radius)
+    {
+        // The largest body reaches some 10 m from its origin.
+        const float FURTHEST = 10f;
+        float far = radius + FURTHEST;
+        float d2 = GlobalPosition.DistanceSquaredTo(point);
+        if (d2 > far * far)
+            return false;
+        if (d2 <= radius * radius)
+            return true;
+
+        if (!_bodyBoxLooked)
+        {
+            _bodyBoxLooked = true;
+            foreach (var child in GetChildren())
+                if (child is CollisionShape3D { Shape: BoxShape3D box } shape)
+                {
+                    _bodyBox = shape;
+                    _bodyBoxHalf = box.Size / 2f;
+                    break;
+                }
+        }
+        if (_bodyBox == null)
+            return false;
+        var frame = _bodyBox.GlobalTransform;
+        var nearest = frame * (frame.AffineInverse() * point).Clamp(-_bodyBoxHalf, _bodyBoxHalf);
+        return nearest.DistanceSquaredTo(point) <= radius * radius;
     }
 
     /// <summary>Team of whoever hit this last - the killer's, once it is dead (Spotting credits kills with it).</summary>
