@@ -36,6 +36,12 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// </summary>
     public override int CrewSize => 3;
 
+    /// <summary>Men it takes to fire the gun. One alone only drives.</summary>
+    private const int FIRE_CREW = 2;
+
+    /// <summary>Simulating peer only: the men aboard are counted there.</summary>
+    private bool CanFire => _passengers.Count >= FIRE_CREW;
+
     /// <summary>Crew plus one extra man.</summary>
     private const int CAPACITY = 4;
 
@@ -72,7 +78,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float MIN_RANGE = 12f;
     private const float MAX_RANGE = 70f;
     private const float AWARE_RADIUS = MAX_RANGE;
-    private const float RELOAD_TIME = 6f;
+    private const float RELOAD_TIME = 8f;
     private const float AIM_TOLERANCE = 3f; // deg
     private const float MUZZLE_AHEAD = 3f;
     private const float MUZZLE_HEIGHT = 2f;
@@ -411,10 +417,10 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// </summary>
     private void HandleAttack(double delta)
     {
-        // Target can disappear (freed) or be unset; an emptied tank has nobody to fire it.
+        // Target can disappear (freed) or be unset; short of FIRE_CREW there is nobody to fire it.
         if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED)
-            || _enemyTarget.IsMemberOf(TeamMembership.NEUTRAL) || IsMemberOf(TeamMembership.NEUTRAL) || HasPendingStates
-            || !InRange(_enemyTarget.GlobalPosition))
+            || _enemyTarget.IsMemberOf(TeamMembership.NEUTRAL) || IsMemberOf(TeamMembership.NEUTRAL) || !CanFire || HasPendingStates
+            || _enemyTarget.IsFlying || !InRange(_enemyTarget.GlobalPosition))
         {
             DropTarget();
             return;
@@ -535,7 +541,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
 			if (entity.IsMemberOf(_teamMembership) || entity.IsMemberOf(TeamMembership.NEUTRAL))
 				continue;
 
-			if (!Sight.IsInRange(entity, GlobalPosition, radius))
+			// The gun can't be raised at a heli in the air.
+			if (entity.IsFlying || !Sight.IsInRange(entity, GlobalPosition, radius))
 				continue;
 
 			// Too close for the gun: the shell would burst on the tank too.
@@ -708,7 +715,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
 		    return false;
 	    _awareT = AWARE_CHECK_INTERVAL;
 
-	    var enemy = FindVisibleEnemy(AWARE_RADIUS);
+	    // A lone driver has nobody at the gun: he only turns towards what is spotted, below.
+	    var enemy = CanFire ? FindVisibleEnemy(AWARE_RADIUS) : null;
 	    if (enemy != null)
 	    {
 		    _alertTarget = null;
@@ -719,7 +727,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
 	    // Spotted by a teammate but not in our own sight (a hill or a house between): the crew
 	    // turns that way when idle - they can't know it is hidden - but there is nothing to shoot.
-	    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, _ => MAX_RANGE);
+	    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, e => e.IsFlying ? 0f : MAX_RANGE);
 	    return false;
     }
 

@@ -37,11 +37,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
 
     /// <summary>How far it engages anything on the ground, measured from the muzzle.</summary>
     private const float RANGE = 80f;
-    /// <summary>How far it engages aircraft (EntityGroup.AIR_UNIT): a heli at flight level, about 110 m out across the ground.</summary>
+    /// <summary>How far it engages aircraft (EntityGroup.AIR_UNIT): a heli at flight level, about 145 m out across the ground.</summary>
     private const float AIR_RANGE = 150f;
     /// <summary>
     /// The barrel's elevation limits, in degrees above the stand's level. It never fires near
-    /// straight up: a heli overhead has to be some way off (at flight level, about 60 m out across
+    /// straight up: a heli overhead has to be some way off (at flight level, about 23 m out across
     /// the ground) before the gun can take it.
     /// </summary>
     private const float MIN_PITCH = -15f;

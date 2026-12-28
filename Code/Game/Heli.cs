@@ -6,7 +6,7 @@ namespace tacticals.Code.Game;
 public partial class Heli : MovableTeamEntity, IPassengers
 {
     private const float MOVE_SPEED = 10f;
-    private const float FLIGHT_LEVEL = 100f;
+    private const float FLIGHT_LEVEL = 40f;
     private const float CLIMB_SPEED = 15f;
     private float _aboveGround;
     private AnimationPlayer _animPlayer;  
@@ -232,32 +232,58 @@ public partial class Heli : MovableTeamEntity, IPassengers
     protected override int BreakAt => HEAVY_BREAK;
 
     /// <summary>
-    /// A bullet this strong (the turret's) goes through the hull: it kills whoever's seat it flies
-    /// into (his own body, placed there by SeatPassengers) or downs the heli if it finds the engine.
-    /// Rifles stop at the hull.
+    /// Any bullet can go through the hull: it kills whoever's seat it flies into (his own body, placed
+    /// there by SeatPassengers). The turret's (PIERCE) always does, and also stops the engine; a rifle's
+    /// is mostly caught by the floor and frame (HULL_STOPS) and glances off the engine.
     /// </summary>
-    protected override int PierceAt => PIERCE;
+    protected override int PierceAt => 1;
+
+    /// <summary>Share of rifle rounds the hull stops.</summary>
+    private const float HULL_STOPS = 2f / 3f;
+
+    public override bool IsFlying => _aboveGround > 0f;
+
+    /// <summary>Half the height of a man's body, from his seat up.</summary>
+    private const float SEATED_AIM_HEIGHT = 0.7f;
+
+    /// <summary>The one flying it, in his seat: the hull lets the bullet through to him.</summary>
+    public override Vector3 RifleAimPoint
+    {
+        get
+        {
+            foreach (var p in _passengers)
+                if (GodotObject.IsInstanceValid(p) && !p.IsInState(TeamEntityStates.TERMINATED))
+                    return p.GlobalPosition + GlobalBasis.Y.Normalized() * SEATED_AIM_HEIGHT;
+            return base.RifleAimPoint;
+        }
+    }
 
     public override float BlastSize => 3f;
     /// <summary>Landed, units keep clear of its body (the rotor turns above head height).</summary>
     public override float SteeringRadius => 2.5f;
 
-    /// <summary>The hull only: what is inside (crew, engine) is what such a round is judged by.</summary>
+    /// <summary>
+    /// The hull only: what is inside (crew, engine) is what such a round is judged by. Asked once per
+    /// round (ProjectileManager), so the draw for a rifle's is made here.
+    /// </summary>
     public override bool LetsThrough(int punch, Node part) =>
-        part == this && punch >= PierceAt && !IsInState(TeamEntityStates.TERMINATED);
+        part == this && !IsInState(TeamEntityStates.TERMINATED)
+        && (punch >= PIERCE || System.Random.Shared.NextSingle() >= HULL_STOPS);
 
     protected override bool HitPart(Node part, int punch, TeamEntity shooter)
     {
-        if (_engine == null || punch < PierceAt)
+        if (_engine == null)
             return false;
         for (Node n = part; n != null && n != this; n = n.GetParent())
         {
             if (n != _engine)
                 continue;
-            StartCrash(shooter);
+            if (punch >= PIERCE)
+                StartCrash(shooter);
             return true;
         }
-        return false;
+        // Stopped by the hull: nobody inside is hurt.
+        return punch < PIERCE;
     }
 
     protected override void Break(TeamEntity shooter)
@@ -281,7 +307,7 @@ public partial class Heli : MovableTeamEntity, IPassengers
     /// <summary>Where each one aboard sits, in boarding order: the first is the pilot's seat.</summary>
     private readonly List<Node3D> _seats = new();
 
-    /// <summary>The engine's hit-box: a piercing round in it brings the heli down.</summary>
+    /// <summary>The engine's hit-box: a turret's round in it brings the heli down.</summary>
     private Node _engine;
 
     private TeamEntity _crashCause;

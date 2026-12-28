@@ -535,7 +535,7 @@ public partial class Spotting : Node
 	/// <summary>Full width (degrees) of a vehicle's view cone, centred on its nose (-Z).</summary>
 	private static float FovOf(TeamEntity spotter) => spotter switch
 	{
-		Heli => 180f,
+		Heli => 150f,
 		_ => 90f, // artillery
 	};
 

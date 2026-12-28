@@ -58,8 +58,6 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     private const float FEET = -1.0f;
     /// <summary>A soldier's eye above his feet, as Soldier's own.</summary>
     private const float EYE_HEIGHT = 1.4f;
-    /// <summary>Same as the soldier's: everyone aims this far above a unit's feet.</summary>
-    private const float AIM_HEIGHT = 1.2f;
     /// <summary>How far off straight ahead they see and shoot, either side.</summary>
     private const float HALF_ARC = 70f;
     /// <summary>Same as a soldier on foot - the cover is advantage enough.</summary>
@@ -382,11 +380,14 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         if (post.AwareT <= 0.0)
         {
             post.AwareT = AWARE_CHECK_INTERVAL;
-            if (!IsValidTarget(post, post.Target))
+            // A heli overhead only keeps him busy while there is nobody else.
+            bool valid = IsValidTarget(post, post.Target);
+            if (!valid || post.Target.IsFlying)
             {
-                post.Target = FindVisibleEnemy(post);
-                if (post.Target != null)
+                var found = FindVisibleEnemy(post);
+                if (found != null && found != post.Target)
                     post.AttackT = FIRST_SHOT_DELAY;
+                post.Target = found;
             }
         }
 
@@ -413,7 +414,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             return;
         }
 
-        FireOnTarget(post.Man, EyeOf(post), post.Target.GlobalPosition + Vector3.Up * AIM_HEIGHT);
+        FireOnTarget(post.Man, EyeOf(post), post.Target.RifleAimPoint);
     }
 
     private bool IsValidTarget(Post post, TeamEntity target)
@@ -429,12 +430,13 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         return SeesFrom(post, target);
     }
 
-    /// <summary>Nearest enemy this man can see over the parapet.</summary>
+    /// <summary>Nearest enemy this man can see over the parapet, one in the air only when there is no other.</summary>
     private TeamEntity FindVisibleEnemy(Post post)
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, EyeOf(post), AWARE_RADIUS, e => IsValidTarget(post, e));
+        return Sight.FindNearest(this, EyeOf(post), AWARE_RADIUS, e => !e.IsFlying && IsValidTarget(post, e))
+            ?? Sight.FindNearest(this, EyeOf(post), AWARE_RADIUS, e => e.IsFlying && IsValidTarget(post, e));
     }
 
     private bool IsOccupant(TeamEntity unit)
@@ -471,7 +473,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             return false;
 
         var eye = EyeOf(post);
-        var aim = target.GlobalPosition + Vector3.Up * AIM_HEIGHT;
+        var aim = target.RifleAimPoint;
         if (eye.DistanceTo(aim) > AWARE_RADIUS || !InArc(eye, aim))
             return false;
 

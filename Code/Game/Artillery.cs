@@ -9,9 +9,9 @@ namespace tacticals.Code.Game;
 /// Whoever gets on first claims it for his team; it goes back to neutral once everyone is off.
 ///
 /// It only moves with the full crew on it - short-handed it cannot be pushed, so move orders are
-/// ignored. With the full crew it fires on a ground point (the player's Fire order): it turns the
+/// ignored. <see cref="FIRE_CREW"/> men are enough to fire it on a ground point (the player's Fire order): it turns the
 /// barrel round onto it, lobs a shell that bursts where it lands, then needs time to reload.
-/// Out of reach or short-handed, the order is ignored.
+/// Out of reach or with fewer men, the order is ignored.
 ///
 /// Enemies go for the crew, never the gun: like the turret's, its colliders - the model's -col
 /// meshes - stay on layer 1, which spotting does not look at, so only the soldiers working it get
@@ -24,6 +24,8 @@ namespace tacticals.Code.Game;
 public partial class Artillery : MovableTeamEntity, IPassengers
 {
     public const int CREW_SIZE = 3;
+    /// <summary>Men it takes to aim and fire; moving it takes all of <see cref="CREW_SIZE"/>.</summary>
+    public const int FIRE_CREW = 2;
 
     private const float MOVE_SPEED = 3f;
     /// <summary>How far past the crew spots the crew steps off when getting out.</summary>
@@ -60,22 +62,34 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// <summary>The crew works the gun out in the open.</summary>
     bool IPassengers.HidesPassengers => false;
 
-    public bool IsFullyCrewed => _passengers.Count >= CREW_SIZE;
-
+    private bool _netFullCrew;
     private bool _netManned;
 
     /// <summary>
-    /// Whether the gun has its full crew, synced by the ServerSynchronizer: the crew count lives on
+    /// Whether the gun has its full crew, so it can move. Synced like <see cref="NetManned"/>.
+    /// </summary>
+    [Export]
+    public bool NetFullCrew
+    {
+        get => IsSimulated ? _passengers.Count >= CREW_SIZE : _netFullCrew;
+        set => _netFullCrew = value;
+    }
+
+    /// <summary>Enough men on it to move it, on any peer.</summary>
+    public bool IsFullyCrewed => NetFullCrew;
+
+    /// <summary>
+    /// Whether the gun has men enough to fire (FIRE_CREW), synced by the ServerSynchronizer: the crew count lives on
     /// the simulating peer only, so a network client reads it from here.
     /// </summary>
     [Export]
     public bool NetManned
     {
-        get => IsSimulated ? IsFullyCrewed : _netManned;
+        get => IsSimulated ? _passengers.Count >= FIRE_CREW : _netManned;
         set => _netManned = value;
     }
 
-    /// <summary>Full crew on it, on any peer (<see cref="IsFullyCrewed"/> is the simulating peer's own count).</summary>
+    /// <summary>Enough men on it to fire it, on any peer.</summary>
     public bool IsManned => NetManned;
 
     /// <summary>
@@ -84,7 +98,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// </summary>
     public override void AddCommands(HashSet<CommandMode> into)
     {
-        if (IsManned)
+        if (IsFullyCrewed)
             base.AddCommands(into);
         into.Add(CommandMode.Exit);
     }
@@ -197,11 +211,11 @@ public partial class Artillery : MovableTeamEntity, IPassengers
 
     /// <summary>
     /// Fire order on a ground point. A direct player order, so whatever was queued is dropped.
-    /// Short-handed or out of range it does nothing, and a gun on the move stops first.
+    /// With fewer than FIRE_CREW men or out of range it does nothing, and a gun on the move stops first.
     /// </summary>
     public void FireAt(Vector3 target)
     {
-        if (!IsFullyCrewed || !InRange(target))
+        if (!IsManned || !InRange(target))
             return;
 
         // Already aiming: just swing onto the new spot instead of firing at the old one first.
@@ -232,7 +246,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// <summary>Turns onto the target, fires once the barrel is on it and the gun is loaded, then carries on.</summary>
     private void HandleAttack(double delta)
     {
-        if (!IsFullyCrewed || !InRange(_fireTarget))
+        if (!IsManned || !InRange(_fireTarget))
         {
             ClearPendingStates();
             SetNewState(TeamEntityStates.IDLE);

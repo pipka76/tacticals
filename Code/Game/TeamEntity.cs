@@ -44,7 +44,7 @@ public partial class TeamEntity : CharacterBody3D
             if (_enityState == TeamEntityStates.TERMINATED)
                 IsSelected = false;
             if (old != TeamEntityStates.TERMINATED && _enityState == TeamEntityStates.TERMINATED)
-                ShowWreck();
+                OnTerminated();
         }
     }
 
@@ -201,6 +201,15 @@ public partial class TeamEntity : CharacterBody3D
     /// </summary>
     public virtual int CrewSize => 0;
 
+    /// <summary>
+    /// Off the ground (a heli): too high for grenades and shells, and riflemen shoot at it only when
+    /// there is nobody else. Known only where it is simulated (server / offline).
+    /// </summary>
+    public virtual bool IsFlying => false;
+
+    /// <summary>Where a rifleman aims at it, and checks his line of sight to: about its middle.</summary>
+    public virtual Vector3 RifleAimPoint => GlobalPosition + Vector3.Up * 1.2f;
+
     /// <summary>Lets out everyone beyond the first <see cref="CrewSize"/> passengers; the vehicle keeps its team.</summary>
     protected IReadOnlyList<TeamEntity> ExitPassengersButCrew()
     {
@@ -307,7 +316,7 @@ public partial class TeamEntity : CharacterBody3D
         var old = _enityState;
         _enityState = newState;
         if (old != TeamEntityStates.TERMINATED && newState == TeamEntityStates.TERMINATED)
-            ShowWreck();
+            OnTerminated();
     }
 
     /// <summary>
@@ -327,6 +336,12 @@ public partial class TeamEntity : CharacterBody3D
     {
         _enteredFrame = Engine.GetProcessFrames();
     }
+
+    /// <summary>
+    /// Just killed or wrecked, on every peer. On a client it can come from the spawn data, before the
+    /// node is in the tree.
+    /// </summary>
+    protected virtual void OnTerminated() => ShowWreck();
 
     /// <summary>
     /// Just wrecked, seen on this peer (server/offline from SetNewState, a client from the synced
@@ -495,14 +510,14 @@ public partial class TeamEntity : CharacterBody3D
 
     /// <summary>
     /// The punch of a bullet that goes through without wrecking it and kills one of those inside
-    /// (the turret through a tower or a heli). Never by default. A blast never pierces: one too far
+    /// (the turret through a tower). Never by default. A blast never pierces: one too far
     /// to wreck the thing leaves those inside alone.
     /// </summary>
     protected virtual int PierceAt => int.MaxValue;
 
     /// <summary>Punch it takes to wreck vehicles and structures: an explosive close by, never a bullet.</summary>
     public const int HEAVY_BREAK = 60;
-    /// <summary>Punch a turret bullet has, and so what it takes to pierce a tower or a heli.</summary>
+    /// <summary>Punch a turret bullet has, and so what it takes to pierce a tower or stop a heli's engine.</summary>
     public const int PIERCE = 20;
 
     /// <summary>
@@ -677,7 +692,7 @@ public partial class TeamEntity : CharacterBody3D
     /// <summary>
     /// Whether one hit of this punch does anything to it: wrecks it, or goes through and kills one of
     /// those inside. A shooter doesn't waste fire on what it can't hurt (Soldier: a rifle against a
-    /// tank, a heli or an empty vehicle). Server / offline only, like the passengers.
+    /// tank or an empty vehicle). Server / offline only, like the passengers.
     /// </summary>
     public bool CanBeHurtBy(int punch) => punch >= BreakAt || (punch >= PierceAt && _passengers.Count > 0);
 

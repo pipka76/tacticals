@@ -80,7 +80,7 @@ public partial class Soldier : MovableTeamEntity
 	public const float SPOT_FOV = 30f;
 	/// <summary>Where he looks while spotting.</summary>
 	private Vector2 _spotAt;
-	/// <summary>How fast he comes down under the parachute, m/s: ~16 s from a heli at 100 m.</summary>
+	/// <summary>How fast he comes down under the parachute, m/s: ~7 s from a heli at 40 m.</summary>
 	public const float PARACHUTE_FALL_SPEED = 6f;
 	/// <summary>How fast he steers sideways towards his landing spot, m/s.</summary>
 	private const float PARACHUTE_DRIFT_SPEED = 2f;
@@ -402,10 +402,15 @@ public partial class Soldier : MovableTeamEntity
 
 		_attackT = ATTACK_INTERVAL;
 
+		// A heli overhead only keeps him busy while there is nobody else.
+		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && _enemyTarget.IsFlying
+			&& FindVisibleEnemy(AWARE_RADIUS) is TeamEntity other)
+			_enemyTarget = other;
+
 		// Target can disappear (freed) or be unset.
 		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || !_enemyTarget.IsHostileTo(_teamMembership)
 			// The grenade is gone (or the target got out of reach): the rifle can't hurt it.
-			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(AimPointOf(_enemyTarget))))
+			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(_enemyTarget)))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -415,7 +420,7 @@ public partial class Soldier : MovableTeamEntity
 		RotateTowards(new Vector3(_enemyTarget.GlobalPosition.X, 0, _enemyTarget.GlobalPosition.Z));
 
 		// Range check
-		if ((_enemyTarget.GlobalPosition - GlobalPosition).Length() > AWARE_RADIUS)
+		if (!Sight.IsInRange(_enemyTarget, GlobalPosition, AWARE_RADIUS))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -429,7 +434,7 @@ public partial class Soldier : MovableTeamEntity
 		// Visibility/LoS check
 		if (HasLineOfSight(space, myEye, _enemyTarget, enemyAim))
 		{
-			FireOnTarget(enemyAim);
+			FireOnTarget(_enemyTarget, enemyAim);
 			return;
 		}
 
@@ -447,22 +452,21 @@ public partial class Soldier : MovableTeamEntity
 
 	/// <summary>Height over a soldier's feet he aims at: the neck, just under the helmet (the body box stops at 1.43).</summary>
 	private const float NECK_HEIGHT = 1.35f;
-	/// <summary>Height over anything else's origin he aims at: about the middle of it.</summary>
-	private const float BODY_AIM_HEIGHT = 1.2f;
 
 	/// <summary>
 	/// Where he aims at <paramref name="target"/> - and checks his line of sight to. A soldier at the
 	/// neck, so one showing only chest and head (a tank commander in his hatch, a man in a trench)
-	/// is still seen and hit over the rim; anything else about its middle.
+	/// is still seen and hit over the rim; a heli at its pilot; anything else about its middle.
 	/// </summary>
 	private static Vector3 AimPointOf(TeamEntity target) =>
-		target.GlobalPosition + Vector3.Up * (target is Soldier ? NECK_HEIGHT : BODY_AIM_HEIGHT);
+		target is Soldier ? target.GlobalPosition + Vector3.Up * NECK_HEIGHT : target.RifleAimPoint;
 
-	/// <summary>Whether he has a grenade and <paramref name="target"/> is within a throw.</summary>
-	private bool CanGrenade(Vector3 target)
+	/// <summary>Whether he has a grenade and <paramref name="target"/> is within a throw. Nothing in the air is.</summary>
+	private bool CanGrenade(TeamEntity target)
 	{
-		var flat = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z);
-		return _hasGrenade && flat.Length() <= GRENADE_RANGE;
+		var at = target.GlobalPosition;
+		var flat = new Vector2(at.X - GlobalPosition.X, at.Z - GlobalPosition.Z);
+		return _hasGrenade && !target.IsFlying && flat.Length() <= GRENADE_RANGE;
 	}
 
 	/// <summary>Known only where he is simulated (server / offline).</summary>
@@ -473,13 +477,13 @@ public partial class Soldier : MovableTeamEntity
 		_hasGrenade = true;
 	}
 
-	private void FireOnTarget(Vector3 target)
+	private void FireOnTarget(TeamEntity enemy, Vector3 target)
 	{
-		var flatToTarget = new Vector2(target.X - GlobalPosition.X, target.Z - GlobalPosition.Z);
-		if (_hasGrenade && flatToTarget.Length() <= GRENADE_RANGE)
+		if (CanGrenade(enemy))
 		{
 			_hasGrenade = false;
-			ThrowGrenade(target);
+			// At its middle, not at a heli's pilot: the blast counts from there.
+			ThrowGrenade(enemy.GlobalPosition + Vector3.Up * 1.2f);
 			return;
 		}
 
@@ -952,6 +956,7 @@ public partial class Soldier : MovableTeamEntity
 
 		Node3D? best = null;
 		float bestD2 = float.PositiveInfinity;
+		bool bestFlying = false;
 
 		var myEye = GlobalPosition + Vector3.Up * 1.4f; // “eye” height
 
@@ -972,11 +977,13 @@ public partial class Soldier : MovableTeamEntity
 
 			var enemyPos = AimPointOf(entity);
 
-			// Not worth a bullet (a tank, a heli, an empty vehicle): only a grenade in throwing range.
-			if (!entity.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(enemyPos))
+			// Not worth a bullet (a tank, an empty vehicle): only a grenade in throwing range.
+			if (!entity.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(entity))
 				continue;
+			// The nearest, but one in the air only when there is nobody on the ground.
 			var d2 = myEye.DistanceSquaredTo(enemyPos);
-			if (d2 >= bestD2)
+			bool flying = entity.IsFlying;
+			if (best != null && (flying == bestFlying ? d2 >= bestD2 : flying))
 				continue;
 
             if (!IsInFieldOfView(myEye, enemyPos, SOLDIER_FOV)) // total cone angle
@@ -987,6 +994,7 @@ public partial class Soldier : MovableTeamEntity
 
 			best = entity;
 			bestD2 = d2;
+			bestFlying = flying;
 		}
 
 		return best;
@@ -1106,6 +1114,16 @@ public partial class Soldier : MovableTeamEntity
 			return false;
 		Main3d.Current.Audio.Play3D("metal_ricochet", GlobalPosition + Vector3.Up * 1.6f);
 		return true;
+	}
+
+	/// <summary>
+	/// He stays in the tree, hidden, but is off every layer: sight lines, bullets and clicks go
+	/// through where he fell. (A wreck keeps its colliders - it is still there to see.)
+	/// </summary>
+	protected override void OnTerminated()
+	{
+		base.OnTerminated();
+		CollisionLayer = 0;
 	}
 
 	/// <summary>Any hit kills him (BreakAt 1). Inside a carrier he dies only through it (TeamEntity.Kill).</summary>

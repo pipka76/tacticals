@@ -314,14 +314,18 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         if (_awareT <= 0.0)
         {
             _awareT = AWARE_CHECK_INTERVAL;
-            if (!IsValidTarget(_enemyTarget))
+            // A heli overhead only keeps him busy while there is nobody else.
+            bool valid = IsValidTarget(_enemyTarget);
+            if (!valid || _enemyTarget.IsFlying)
             {
-                _enemyTarget = FindVisibleEnemy();
-                if (_enemyTarget != null)
+                var found = FindVisibleEnemy();
+                bool isNew = found != _enemyTarget;
+                _enemyTarget = found;
+                if (_enemyTarget != null && isNew)
                 {
                     _attackT = FIRST_SHOT_DELAY;
                     // Over to the slit he spotted it through - exposed there from now on.
-                    var spotted = _enemyTarget.GlobalPosition + Vector3.Up * AIM_HEIGHT;
+                    var spotted = _enemyTarget.RifleAimPoint;
                     if (TrySightThroughWindow(_enemyTarget, spotted, out var spottedThrough))
                         StepTo(Occupant, spottedThrough);
                 }
@@ -342,7 +346,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
             return;
         }
 
-        var aim = _enemyTarget.GlobalPosition + Vector3.Up * AIM_HEIGHT;
+        var aim = _enemyTarget.RifleAimPoint;
         if (TrySightThroughWindow(_enemyTarget, aim, out var window))
         {
             StepTo(Occupant, window);
@@ -371,7 +375,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         if (Occupant == null || target == this || target == Occupant)
             return false;
 
-        var aim = target.GlobalPosition + Vector3.Up * AIM_HEIGHT;
+        var aim = target.RifleAimPoint;
         var eye = Eye;
         if (eye.DistanceTo(aim) > AWARE_RADIUS)
             return false;
@@ -438,12 +442,13 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         return false;
     }
 
-    /// <summary>Nearest enemy the occupant can see through one of the slits.</summary>
+    /// <summary>Nearest enemy the occupant can see through one of the slits, one in the air only when there is no other.</summary>
     private TeamEntity FindVisibleEnemy()
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, Eye, AWARE_RADIUS, e => e != this && e != Occupant && IsValidTarget(e));
+        return Sight.FindNearest(this, Eye, AWARE_RADIUS, e => !e.IsFlying && e != this && e != Occupant && IsValidTarget(e))
+            ?? Sight.FindNearest(this, Eye, AWARE_RADIUS, e => e.IsFlying && IsValidTarget(e));
     }
 
     /// <summary>

@@ -1065,7 +1065,7 @@ public partial class Player : Node3D
 		}
 		return false;
 	}
-	/// <summary>Fire mode click: every fully crewed gun of mine in range shells the clicked spot, selected or not.</summary>
+	/// <summary>Fire mode click: every gun of mine with men enough to fire in range shells the clicked spot, selected or not.</summary>
 	private bool HandleFireCommand()
 	{
 		if ((Time.GetTicksMsec() / 1000f - _moveToCooldown) <= CLICK_COOLDOWN || !_hasHover)
