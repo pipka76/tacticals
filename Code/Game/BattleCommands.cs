@@ -307,7 +307,7 @@ public partial class BattleCommands : Node
 		var size = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		if (points.Any(p => !p.IsFinite() || p.X < 0 || p.Y < 0 || p.X >= size.X || p.Y >= size.Y))
 			return false;
-		if (order.Kind != BotOrderKind.Board && points.Length == 0)
+		if (order.Kind is not (BotOrderKind.Board or BotOrderKind.Arm) && points.Length == 0)
 			return false;
 
 		// Units may have died, or a vehicle emptied, while the bot was thinking: those just drop out.
@@ -333,6 +333,9 @@ public partial class BattleCommands : Node
 				return true;
 			case BotOrderKind.Spot:
 				DoSpot(team, paths, points[0]);
+				return true;
+			case BotOrderKind.Arm:
+				DoArm(team, paths, BotPath(order.Target));
 				return true;
 			default:
 				return false;

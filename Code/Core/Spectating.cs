@@ -159,7 +159,7 @@ public partial class Spectating : Node
 			return;
 
 		Vector2 spot;
-		if (order.Kind == BotOrderKind.Board)
+		if (order.Kind is BotOrderKind.Board or BotOrderKind.Arm)
 		{
 			if (level.GetNodeOrNull<TeamEntity>($"Entities/{order.Target}") is not { } target)
 				return;

@@ -339,6 +339,8 @@ public partial class BotClient : Node
 
 		foreach (var entity in entities)
 		{
+			if (entity is Crate { IsSupply: true, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
+				turn.GrenadeCrates.Add(new BotGrenadeCrate { Id = crate.Name, Position = PositionOf(crate), Charges = crate.Charges });
 			if (Spotting.KindOf(entity) is not { } kind)
 				continue;
 			if (entity.IsMemberOf(team))
@@ -350,6 +352,7 @@ public partial class BotClient : Node
 					State = StateOf(entity),
 					Carrier = carriers.TryGetValue(entity, out var carrier) ? carrier.Name : null,
 					Passengers = entity.Passengers.Count,
+					HasGrenade = entity is Soldier { HasGrenade: true },
 				});
 			else if (entity is Soldier { IsVillager: true } && Spotting.Current.IsShown(team, entity))
 				turn.Villagers.Add(new BotVillager { Id = entity.Name, Position = PositionOf(entity) });
@@ -415,7 +418,7 @@ public partial class BotClient : Node
 	};
 
 	/// <summary>For a bot whose server didn't answer in time.</summary>
-	private static ArmySetup DefaultArmy() => new() { SoldierCount = 18, TankCount = 2, ArtiCount = 1 };
+	private static ArmySetup DefaultArmy() => new() { SoldierCount = 16, TankCount = 2, ArtiCount = 1, GrenadeCrateCount = 2 };
 
 	#endregion
 }

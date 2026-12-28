@@ -338,6 +338,14 @@ public partial class TeamEntity : CharacterBody3D
         if (!BurnsWhenWrecked || !IsInsideTree() || GameUtils.IsHeadless)
             return;
 
+        // Spawned on a client already wrecked: the synced state comes while the node is still entering
+        // the tree, when it can't take children yet. Once it is in, later this frame.
+        if (!IsNodeReady())
+        {
+            CallDeferred(MethodName.ShowWreck);
+            return;
+        }
+
         WreckFire.Start(this, BlastSize * 0.6f);
         // Wrecked out of our sight: the fire is hidden with it until someone finds it.
         if (IsFogged)

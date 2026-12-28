@@ -465,6 +465,9 @@ public partial class Soldier : MovableTeamEntity
 		return _hasGrenade && flat.Length() <= GRENADE_RANGE;
 	}
 
+	/// <summary>Known only where he is simulated (server / offline).</summary>
+	public bool HasGrenade => _hasGrenade;
+
 	public void GiveGrenade()
 	{
 		_hasGrenade = true;
