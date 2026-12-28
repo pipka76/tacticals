@@ -50,7 +50,9 @@ public partial class StartMenu : Control, IGameMenu
         _loginMenu = GetNode<Control>("LoginMenu");
 
         // "Remember me": BattleServer precedes CanvasLayer in Main3d, so it's ready by now.
-        _ = ((LoginMenu)_loginMenu).TryAutoLogin();
+        // Someone who came to watch (Spectating) needs no login.
+        if (!Spectating.IsRequested)
+            _ = ((LoginMenu)_loginMenu).TryAutoLogin();
     }
 
     /// <summary>Shows one page and marks its tab.</summary>

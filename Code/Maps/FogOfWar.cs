@@ -78,7 +78,15 @@ public partial class FogOfWar : Node3D
         return fog;
     }
 
-    public void SetTeam(TeamMembership team) => Team = team;
+    /// <summary>A spectator may switch it (Spectating): the ground the last team knew goes dark.</summary>
+    public void SetTeam(TeamMembership team)
+    {
+        Team = team;
+        _tick = 0;
+        Array.Clear(_seen);
+        Array.Clear(_near);
+        Array.Fill(_unseenFor, float.PositiveInfinity);
+    }
 
     /// <summary>Whether the team has this spot in view right now (or stands right by it).</summary>
     public bool IsSeen(Vector2 at)
@@ -120,14 +128,16 @@ public partial class FogOfWar : Node3D
         if (!Team.HasValue || Main3d.Current?.Map == null)
             return;
 
-        _tick -= delta;
+        // What was seen ages with the battle; the looks of it go on while a spectator has it paused.
+        double real = Spectating.RealDelta(delta);
+        _tick -= real;
         if (_tick <= 0)
         {
             _tick = TICK;
             Look(Team.Value);
         }
 
-        float up = (float)delta / CLEAR_SECONDS, down = (float)delta / FADE_SECONDS;
+        float up = (float)real / CLEAR_SECONDS, down = (float)real / FADE_SECONDS;
         bool changed = false;
         for (int i = 0; i < _seen.Length; i++)
         {

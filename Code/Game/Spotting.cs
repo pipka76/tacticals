@@ -167,7 +167,8 @@ public partial class Spotting : Node
 			return _view;
 		}
 
-		float since = (Time.GetTicksMsec() - _receivedAt) / 1000f;
+		// At the battle's speed: a spectator may have it paused.
+		float since = (Time.GetTicksMsec() - _receivedAt) / 1000f * (float)Engine.TimeScale;
 		foreach (var mark in _received)
 		{
 			var m = mark;
@@ -205,14 +206,7 @@ public partial class Spotting : Node
 			if (KindOf(entity).HasValue)
 				units.Add(entity);
 
-		// Everything the fog of war can hide: crates and structures too.
-		var hideable = _hideable;
-		hideable.Clear();
-		foreach (var entity in Main3d.Current.Map.Entities)
-			hideable.Add(entity);
-		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
-			if (node is TeamEntity structure)
-				hideable.Add(structure);
+		var hideable = FindHideable();
 
 		foreach (var team in Teams)
 		{
@@ -224,24 +218,52 @@ public partial class Spotting : Node
 
 		if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer && BattleNetwork.Current != null)
 		{
-			var sites = new List<BuildSite>();
-			foreach (var node in GetTree().GetNodesInGroup(EntityGroup.BUILD_SITES))
-				if (node is BuildSite { IsCommitted: true } site)
-					sites.Add(site);
-
-			foreach (var (peer, team) in BattleNetwork.Current.ReadyPlayers())
-			{
-				var known = _knowledge[team];
-				SendMarks(peer, known);
-				BattleNetwork.Current.ShowUnits(peer, hideable, e => known.Shown.ContainsKey(e.GetInstanceId()));
-				BattleNetwork.Current.ShowUnits(peer, sites, s => ShowsSite(team, known, s));
-			}
+			var sites = FindSites();
+			foreach (var (peer, team) in BattleNetwork.Current.ReadyViewers())
+				SendTo(peer, team, hideable, sites);
 		}
 		else if (FogOfWar.Current?.Team is { } mine && _knowledge.TryGetValue(mine, out var ours))
 		{
 			foreach (var entity in hideable)
 				entity.SetFogged(!ours.Shown.ContainsKey(entity.GetInstanceId()));
 		}
+	}
+
+	/// <summary>Everything the fog of war can hide: crates and structures too.</summary>
+	private HashSet<TeamEntity> FindHideable()
+	{
+		_hideable.Clear();
+		foreach (var entity in Main3d.Current.Map.Entities)
+			_hideable.Add(entity);
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+			if (node is TeamEntity structure)
+				_hideable.Add(structure);
+		return _hideable;
+	}
+
+	private List<BuildSite> FindSites()
+	{
+		var sites = new List<BuildSite>();
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.BUILD_SITES))
+			if (node is BuildSite { IsCommitted: true } site)
+				sites.Add(site);
+		return sites;
+	}
+
+	/// <summary>Server: puts what <paramref name="team"/> knows and sees, no more, on a peer's machine.</summary>
+	private void SendTo(long peer, TeamMembership team, HashSet<TeamEntity> hideable, List<BuildSite> sites)
+	{
+		var known = KnowledgeOf(team);
+		SendMarks(peer, known);
+		BattleNetwork.Current.ShowUnits(peer, hideable, e => known.Shown.ContainsKey(e.GetInstanceId()));
+		BattleNetwork.Current.ShowUnits(peer, sites, s => ShowsSite(team, known, s));
+	}
+
+	/// <summary>Server: the same at once, not with the next tick - there is none while the battle is paused (Spectating).</summary>
+	public void SendNow(long peer, TeamMembership team)
+	{
+		if (Main3d.Current.Map != null)
+			SendTo(peer, team, FindHideable(), FindSites());
 	}
 
 	/// <summary>

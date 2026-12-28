@@ -12,6 +12,9 @@ public class ClientSession
 	/// <summary>We registered the battle, so we're the one who starts it.</summary>
 	public bool IsOwner { get; set; }
 
+	/// <summary>We only watch the bots fight (BattleMenu's Watch): no army to pick.</summary>
+	public bool IsSpectator { get; set; }
+
 	/// <summary>The last army picked in PrepareForBattle, pre-filled there next time (ArmyGrid.GetLayout).</summary>
 	public string ArmyLayout { get; set; }
 
@@ -25,5 +28,6 @@ public class ClientSession
 	{
 		BattleId = Guid.Empty;
 		IsOwner = false;
+		IsSpectator = false;
 	}
 }

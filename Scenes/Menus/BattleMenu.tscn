@@ -156,6 +156,13 @@ layout_mode = 2
 theme_type_variation = &"MutedLabel"
 text = "You"
 
+[node name="btnWatch" type="Button" parent="Panel/VBox/Me/Row"]
+visible = false
+custom_minimum_size = Vector2(170, 52)
+layout_mode = 2
+size_flags_vertical = 4
+text = "Watch"
+
 [node name="btnReady" type="Button" parent="Panel/VBox/Me/Row"]
 custom_minimum_size = Vector2(170, 52)
 layout_mode = 2
@@ -246,6 +253,7 @@ icon_alignment = 2
 [node name="PollTimer" type="Timer" parent="."]
 
 [connection signal="toggled" from="Panel/VBox/Me/Row/btnReady" to="." method="OnReadyToPlay"]
+[connection signal="pressed" from="Panel/VBox/Me/Row/btnWatch" to="." method="OnWatchPressed"]
 [connection signal="pressed" from="btnStartGame" to="." method="StartTheGame"]
 [connection signal="pressed" from="Header/Row/Right/btnLeave" to="." method="OnLeavePressed"]
 [connection signal="pressed" from="Panel/VBox/btnAddBot" to="." method="OnAddBotPressed"]

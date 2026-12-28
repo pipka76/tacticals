@@ -111,7 +111,7 @@ public partial class ProjectileManager : Node3D
         {
             p.Id = ++_nextId;
             _projs.Add(p);
-            foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+            foreach (var (peer, _) in BattleNetwork.Current.ReadyViewers())
                 RpcId(peer, nameof(RemoteSpawn), p.Id, p.Pos, p.Vel, p.Life, p.BlastRadius, (int)p.Model);
             return;
         }
@@ -175,7 +175,7 @@ public partial class ProjectileManager : Node3D
     private void NotifyEnd(in Projectile p, Vector3 at)
     {
         if (!IsNetworkServer || p.BlastRadius > 0f) return;
-        foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+        foreach (var (peer, _) in BattleNetwork.Current.ReadyViewers())
             RpcId(peer, nameof(RemoteEnd), p.Id, at);
     }
 
@@ -581,7 +581,7 @@ public partial class ProjectileManager : Node3D
 
         if (IsNetworkServer)
         {
-            foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+            foreach (var (peer, _) in BattleNetwork.Current.ReadyViewers())
                 RpcId(peer, nameof(RemoteExplode), p.Id, center, p.BlastRadius);
         }
         else

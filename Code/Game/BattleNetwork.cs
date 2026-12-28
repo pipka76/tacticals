@@ -30,6 +30,8 @@ public partial class BattleNetwork : Node
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
 	private const int MAP_SIZE = 100;
 	private const string BOTS_ARG = "--bots=";
+	/// <summary>Started by hand: the battle waits for someone to watch it (Spectating).</summary>
+	private const string WAIT_SPECTATOR_ARG = "--wait-spectator";
 	public const string SYNCHRONIZER = "ServerSynchronizer";
 	// Building the level and drawing its first frame block a client's main thread for ~10s, much longer
 	// on a slow machine (as long as BattleReferee.LOAD_TIMEOUT waits for it), and ENet drops a peer that hasn't
@@ -84,6 +86,8 @@ public partial class BattleNetwork : Node
 	/// <summary>The battle's bots by profile id (BotClient plays them), with their army once they have one.</summary>
 	private readonly Dictionary<Guid, ArmySetup> _bots = new();
 	private bool _battleBegun;
+	/// <summary>Server: the bots wait until someone is here to watch them.</summary>
+	private bool _waitForSpectator;
 	// Slots of connected players, by ENet peer.
 	private readonly Dictionary<long, PlayerSlot> _slots = new();
 	// Bots' slots, by profile. Apart from the players': they have no peer, so nothing is ever sent to them.
@@ -139,6 +143,7 @@ public partial class BattleNetwork : Node
 	private void AddLocalBots()
 	{
 		var arg = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(BOTS_ARG));
+		_waitForSpectator = !ServerApi.IsConfigured && OS.GetCmdlineUserArgs().Contains(WAIT_SPECTATOR_ARG);
 		if (ServerApi.IsConfigured || !int.TryParse(arg?.Substring(BOTS_ARG.Length), out int count))
 			return;
 		for (int i = 1; i <= Math.Min(count, Teams.Length); i++)
@@ -192,11 +197,13 @@ public partial class BattleNetwork : Node
 			}
 
 			var battle = await result.Content.ReadFromJsonAsync<Battle>(ServerApi.JsonOptions);
-			_profileOrder = battle?.Peers.Select(p => p.Id).ToList() ?? new List<Guid>();
+			// Those who only watch have no army and no slot.
+			_profileOrder = battle?.Peers.Where(p => !p.IsSpectator).Select(p => p.Id).ToList() ?? new List<Guid>();
+			_waitForSpectator = battle?.Peers.Any(p => p.IsSpectator) == true;
 			_expectedPlayers = _profileOrder.ToHashSet();
 			foreach (var peer in battle?.Peers.Where(p => p.IsBot) ?? Enumerable.Empty<Peer>())
 				AddBot(peer.Id, peer.Name);
-			GD.Print($"BattleNetwork: expecting {_expectedPlayers.Count} players, {_bots.Count} of them bots");
+			GD.Print($"BattleNetwork: expecting {_expectedPlayers.Count} players, {_bots.Count} of them bots{(_waitForSpectator ? ", and someone to watch" : "")}");
 			CheckAllDeployed();
 		}
 		catch (Exception e)
@@ -218,6 +225,21 @@ public partial class BattleNetwork : Node
 
 		RpcId(peerId, nameof(ReceiveMap), _packedMap);
 
+		if (ServerAuth.Current?.IsSpectator(peerId) == true)
+		{
+			Spectating.Current.Join(peerId);
+			if (_battleBegun)
+			{
+				SendBases();
+				BeginSpectating(peerId);
+			}
+			else
+				CheckAllDeployed();
+			return;
+		}
+		// Speed and pause are for watching bots, not for someone playing.
+		Spectating.Current.ResetTime();
+
 		if (!_battleBegun)
 		{
 			BroadcastProgress();
@@ -236,7 +258,7 @@ public partial class BattleNetwork : Node
 		GD.Print($"BattleNetwork: peer {peerId} joins the battle under way as {slot.Team}");
 		// Before BeginBattle (same channel, in order): the level comes up with its flags.
 		SendBases();
-		RpcId(peerId, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
+		RpcId(peerId, nameof(BeginBattle), (int)slot.Team, slot.Spawn, false);
 	}
 
 	/// <summary>
@@ -262,8 +284,22 @@ public partial class BattleNetwork : Node
 	/// </summary>
 	private void Kick(long peerId) => Multiplayer.MultiplayerPeer.DisconnectPeer((int)peerId);
 
+	/// <summary>Server: a spectator builds the level like a player, seeing it as the first team until they pick another.</summary>
+	private void BeginSpectating(long peerId)
+	{
+		var first = _hostBases[0];
+		Spectating.Current.SetView(peerId, first.Team);
+		RpcId(peerId, nameof(BeginBattle), (int)first.Team, first.Position, true);
+	}
+
 	private void OnPeerDisconnected(long peerId)
 	{
+		if (Spectating.Current.Leave(peerId))
+		{
+			_peerProfiles.Remove(peerId);
+			return;
+		}
+
 		// A player who left during PrepareForBattle no longer holds the others up.
 		if (_peerProfiles.Remove(peerId, out var profileId) && !_battleBegun)
 			_expectedPlayers?.Remove(profileId);
@@ -287,6 +323,8 @@ public partial class BattleNetwork : Node
 		var peerId = Multiplayer.GetRemoteSenderId();
 		// A connection just dropped (DropOtherConnections) may still have this on its way.
 		if (ServerApi.IsConfigured && !_peerProfiles.ContainsKey(peerId))
+			return;
+		if (Spectating.Current.IsSpectator(peerId))
 			return;
 
 		var name = ServerAuth.Current?.GetIdentity(peerId)?.Name ?? peerId.ToString();
@@ -330,7 +368,7 @@ public partial class BattleNetwork : Node
 		int botsDeployed = _bots.Values.Count(army => army != null);
 		if (_expectedPlayers == null)
 		{
-			int expected = Multiplayer.GetPeers().Length + _bots.Count;
+			int expected = Multiplayer.GetPeers().Length - Spectating.Current.Count + _bots.Count;
 			// A bot alone has nobody to fight: it waits for the first player.
 			return (_deployed.Count + botsDeployed, _bots.Count > 0 ? Math.Max(expected, 2) : expected);
 		}
@@ -354,6 +392,8 @@ public partial class BattleNetwork : Node
 	{
 		var (deployed, expected) = GetProgress();
 		if (_battleBegun || expected == 0 || deployed < expected)
+			return;
+		if (_waitForSpectator && Spectating.Current.Count == 0)
 			return;
 
 		if (Main3d.Current.Map is not Plains)
@@ -389,15 +429,21 @@ public partial class BattleNetwork : Node
 		{
 			SpawnArmy(slot, army);
 			if (!isBot)
-				RpcId(slot.Peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn);
+				RpcId(slot.Peer, nameof(BeginBattle), (int)slot.Team, slot.Spawn, false);
 		}
+		foreach (var peer in Spectating.Current.Peers)
+			BeginSpectating(peer);
 		((Plains)Main3d.Current.Map).SpawnVillagers(NextUnitName);
 		BattleReferee.Current.BeginStart(order.Select(p => p.Slot.Team).Distinct());
 	}
 
-	/// <summary>Server: how many of the players connected to the battle have built the level; bots need none.</summary>
+	/// <summary>Server: how many of those connected to the battle, spectators too, have built the level; bots need none.</summary>
 	public (int Ready, int Expected) LoadProgress() =>
-		(_slots.Values.Count(s => s.LevelReady) + _botSlots.Count, _slots.Count + _botSlots.Count);
+		(_slots.Values.Count(s => s.LevelReady) + _botSlots.Count + Spectating.Current.Ready().Count(),
+			_slots.Count + _botSlots.Count + Spectating.Current.Count);
+
+	/// <summary>Server: someone who isn't just watching is connected.</summary>
+	public bool HasPeople => Multiplayer.GetPeers().Length > Spectating.Current.Count;
 
 	/// <summary>Server: someone playing <paramref name="team"/> is connected, or a bot whose server answers.</summary>
 	public bool HasPlayer(TeamMembership team) => _slots.Values.Any(s => s.Team == team)
@@ -483,10 +529,15 @@ public partial class BattleNetwork : Node
 			return;
 
 		var peer = Multiplayer.GetRemoteSenderId();
-		if (!_slots.TryGetValue(peer, out var slot))
+		TeamMembership team;
+		if (_slots.TryGetValue(peer, out var slot))
+		{
+			slot.LevelReady = true;
+			team = slot.Team;
+		}
+		else if (!Spectating.Current.OnLevelReady(peer, out team))
 			return;
 
-		slot.LevelReady = true;
 		SetLoadingTimeout(peer, false);
 		// Their units, and the enemies in sight, follow with Spotting's next tick (ShowUnits).
 		GD.Print($"BattleNetwork: peer {peer} has the level");
@@ -496,9 +547,9 @@ public partial class BattleNetwork : Node
 		if (felled != null && felled.Count > 0)
 			RpcId(peer, nameof(TreesFelled), felled.Select(f => f.Id).ToArray(), felled.Select(f => f.Direction).ToArray(), true);
 
-		SmokeScreens.Current?.SendAllTo(peer, slot.Team);
+		SmokeScreens.Current?.SendAllTo(peer, team);
 
-		BattleReferee.Current.OnLevelReady(peer, slot.Team);
+		BattleReferee.Current.OnLevelReady(peer, team);
 	}
 
 	/// <summary>Server: trees felled (Forest.Fell), sent to every player whose level is built. Does nothing offline.</summary>
@@ -506,7 +557,7 @@ public partial class BattleNetwork : Node
 	{
 		if (Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer || !Multiplayer.IsServer())
 			return;
-		foreach (var (peer, _) in ReadyPlayers())
+		foreach (var (peer, _) in ReadyViewers())
 			RpcId(peer, nameof(TreesFelled), ids, directions, false);
 	}
 
@@ -517,6 +568,12 @@ public partial class BattleNetwork : Node
 			if (slot.LevelReady)
 				yield return (slot.Peer, slot.Team);
 	}
+
+	/// <summary>
+	/// Server: everyone who sees the battle - the ready players, and the ready spectators with the team
+	/// they look through the eyes of. What the server shows goes to these; what it decides, to ReadyPlayers.
+	/// </summary>
+	public IEnumerable<(long Peer, TeamMembership Team)> ReadyViewers() => ReadyPlayers().Concat(Spectating.Current.Ready());
 
 	/// <summary>Server: the team ENet peer <paramref name="peer"/> commands, if they are in the battle.</summary>
 	public bool TryGetTeam(long peer, out TeamMembership team)
@@ -574,7 +631,7 @@ public partial class BattleNetwork : Node
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority)]
-	private void BeginBattle(int team, Vector2 spawn)
+	private void BeginBattle(int team, Vector2 spawn, bool spectating)
 	{
 		if (_map == null)
 		{
@@ -588,6 +645,8 @@ public partial class BattleNetwork : Node
 		GD.Print($"BattleNetwork: level built in {Time.GetTicksMsec() - started} ms");
 		if (level is Plains plains)
 			plains.SetBases(_bases);
+		if (spectating)
+			Spectating.Current.Begin((TeamMembership)team);
 		var player = level.SpawnPlayer(spawn, (TeamMembership)team);
 		// The server doesn't run a Player: orders reach it through BattleCommands. Keep the
 		// input to ourselves rather than syncing it to a node the server doesn't have.
@@ -595,7 +654,7 @@ public partial class BattleNetwork : Node
 		_inBattle = true;
 		// No orders until everyone has the level.
 		BattleReferee.Current.WaitForStart();
-		GD.Print($"BattleNetwork: battle begins, playing {(TeamMembership)team} from {spawn}");
+		GD.Print($"BattleNetwork: battle begins, {(spectating ? "watching" : "playing")} {(TeamMembership)team} from {spawn}");
 
 		SendLevelReady();
 	}
@@ -633,16 +692,21 @@ public partial class BattleNetwork : Node
 			return;
 
 		GD.Print("BattleNetwork: lost the game server mid-battle");
+		if (Spectating.IsRequested)
+		{
+			Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.STARTMENU);
+			return;
+		}
 		var context = new NavigateContext();
 		context.Metadata.Add(LobbyMenu.MESSAGE_META, "Lost the connection to the game server.");
 		Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.LOBBYMENU, context);
 	}
 
-	/// <summary>Client: out of the battle, or its result, and back to the lobby.</summary>
+	/// <summary>Client: out of the battle, or its result, and back to the lobby; one started with --spectate may have no login for it.</summary>
 	public void LeaveBattle()
 	{
 		CloseBattle();
-		Main3d.Current.NavigateTo(Main3d.NAVIGATE_TARGET.LOBBYMENU);
+		Main3d.Current.NavigateTo(Spectating.IsRequested ? Main3d.NAVIGATE_TARGET.STARTMENU : Main3d.NAVIGATE_TARGET.LOBBYMENU);
 	}
 
 	/// <summary>Client: takes the level down and drops the server. Does nothing more if that is done already.</summary>
@@ -653,6 +717,7 @@ public partial class BattleNetwork : Node
 
 		_inBattle = false;
 		_map = null;
+		Spectating.Current.End();
 		_bases.Clear();
 		Main3d.Current.EndGame();
 		Main3d.Current.LeaveServer();

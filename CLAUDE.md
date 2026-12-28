@@ -28,6 +28,9 @@ ASPNETCORE_ENVIRONMENT=Development dotnet run --project ../tacticals-api-server/
 
 # Dedicated server with bots, without the API: --bots=1 waits for a player, 2 or 3 fight each other at once (--time-scale 5 speeds it up)
 TACTICALS_BOT_URL=http://127.0.0.1:6100/ TACTICALS_BOT_SECRET=local-development-only /Applications/Godot_mono.app/Contents/MacOS/Godot --path . --headless --time-scale 5 -- --port=20000 --join-timeout=100000 --bots=2
+
+# Watch that battle: add --wait-spectator to the server's arguments so the bots wait for you, and run a client (port 20000 by default, no login)
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . -- --spectate=127.0.0.1:20000
 ```
 
 There is no test suite, linter, or CI. Verification is by running the game.
@@ -123,7 +126,19 @@ Bots are played by a separate **Bot server** (`tacticals-bot-server` in the API 
 - Lobby: the owner adds and removes bots in `BattleMenu` (`battle/addbot`, `battle/removebot`); a bot is a `Peer` with `IsBot`, always ready, with no profile behind it. With a bot in it a battle takes 3 players, one per team.
 - `BotClient` (`Code/Core`, headless only) runs one session per bot, in the background, one call at a time. A bot is told only what a player of its team would know (`Spotting.MarksFor` / `IsShown`, `BaseCapture.KnownTo`): anything new it is told must go through the same knowledge. Failed calls are skipped; no army after 3 tries means the default one; a Bot server that forgot the session (404) gets it started again; one that stays silent makes `BattleNetwork.HasPlayer` false, so the bot goes out after `RECONNECT_GRACE`.
 - In `BattleNetwork` bots have slots without a peer (`_botSlots`), apart from the players' `_slots`, so nothing is ever sent to them. Their orders come in through `BattleCommands.CarryOut`, under the rules of a player's; a new kind of order needs a `BotOrderKind` there.
-- The brain is an `IBotBrain`, picked in `BotSessions.Start`; `RuleBrain` is the only one so far (no building, no helis). Soldiers on a Move order don't fire, so it moves them by Patrol; tanks have no patrol, so it halts them when an enemy is in sight.
+- The brain is an `IBotBrain`, picked in `BotSessions.Start`; `RuleBrain` is the only one so far (no building, no helis). Nobody fires on a Move order, so soldiers and tanks go by Patrol (a single point: go there and stand). Its attackers move as one group (`LeadGroup`): a `BattleLine` of two staggered ranks 10 m apart, a bound at a time, tanks ~20 m ahead (they fire at 70 m, soldiers see to 50), guns ~90 m behind; on contact the `Stance` is Hold, Press or FallBack by the odds the team knows of.
+
+### Spectating
+
+`Spectating` (`Code/Core`, added by `Main3d` on both sides) lets a client watch a battle, mainly to judge the bots.
+
+- From the menus: the owner of a battle, alone in it, picks Watch in `BattleMenu` (`battle/spectate`, `Peer.IsSpectator`) and adds two or three bots. Nobody plays in a watched battle (a spectator sees every side): whoever joins it watches too. The API's ticket says who watches (`TicketIdentity.IsSpectator`); `ClientSession.IsSpectator` makes PrepareForBattle skip the army. The bots wait for the first spectator, and the server quits once the last one leaves.
+- On a server started by hand: `--spectate` (the client sends `Spectating.TICKET` as its ticket, which the API never gives out); that server goes on when the spectator leaves.
+
+- A spectator has no slot: `BattleNetwork` keeps it out of `_slots`, `GetProgress`, `HasPlayer` and `ServerLifecycle`'s count, so nobody waits for its army and it leaving ends nothing. Its orders are refused. Only the start waits for its level (`LoadProgress`).
+- It sees as one team at a time, switched on the server (`RequestView`). What the server *shows* goes to `BattleNetwork.ReadyViewers()` (players and spectators, each with the team they see as); what it *decides* (results) to `ReadyPlayers()`. A new broadcast has to pick the right one. Whatever a client keeps about "our team" must be dropped in `Spectating.ReceiveView`.
+- Speed and pause (`RequestTime`) only while no player is connected. Pause is `GetTree().Paused` on the server, so nothing there ticks: what a spectator needs meanwhile is sent at once (`Spotting.SendNow`, `BaseCapture.TellAnew`). The spectator's client has `Engine.TimeScale` 0 instead; what must go on there (camera, fog easing) takes `Spectating.RealDelta(delta)`.
+- `SpectatorView` (`Code/UI`, made in code) is its screen: the bar (1-3 team, Space pause, `,` `.` speed, O orders, Leave), the bot's order feed (`BotClient` → `Spectating.ShowOrder`) and the order lines. The lines are the units' synced routes (`NetMovePath` / `NetPatrolPath`), so they show what is still ahead, not what was once ordered; the maps draw the same ones.
 
 ### Gameplay replication (server-authoritative)
 

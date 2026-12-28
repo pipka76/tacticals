@@ -50,6 +50,8 @@ public partial class Main3d : Node
 		AddChild(new VillagerRecruitment { Name = "VillagerRecruitment" });
 		// Likewise: the server opens smoke clouds and tells everyone.
 		AddChild(new SmokeScreens { Name = "SmokeScreens" });
+		// Likewise: the server lets spectators in.
+		AddChild(new Spectating { Name = "Spectating" });
 		// Automatically start the server in headless mode.
 		if (DisplayServer.GetName() == "headless")
 		{

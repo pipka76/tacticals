@@ -137,6 +137,26 @@ public partial class BattleServer : Node
 		}
 	}
 
+	/// <summary>Owner only, alone with bots: watch them fight, or play after all. Null when it worked, else why not.</summary>
+	public async Task<string> SetSpectating(Guid id, bool spectate)
+	{
+		try
+		{
+			var result = await _serverApi.PutAsync($"battle/spectate?id={id}&spectate={spectate}", null);
+			return result.StatusCode switch
+			{
+				HttpStatusCode.OK => null,
+				HttpStatusCode.Conflict => spectate ? "You can only watch when nobody but bots plays." : "Remove a bot first to play yourself.",
+				_ => "Watching isn't available on this server.",
+			};
+		}
+		catch (Exception e)
+		{
+			GD.Print($"SetSpectating: {e.Message}");
+			return "Switching to watching failed.";
+		}
+	}
+
 	/// <summary>
 	/// Owner only, once everyone is ready: launches the game server. Returns where to connect
 	/// plus our join ticket, or null on failure.

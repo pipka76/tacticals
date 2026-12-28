@@ -73,14 +73,15 @@ public partial class BattleOverlay : Control
 				continue;
 
 			bool ours = bases[i].Team == team.Value;
+			var home = Spectating.IsSpectating ? $"The {bases[i].Team} base" : "Your base";
 			// Our own base matters more than one we are taking.
 			if (_capture.Visible && !ours)
 				continue;
 			_captureText.Text = state switch
 			{
-				BaseCapture.State.Capturing => ours ? "Your base is being captured!" : $"Capturing the {bases[i].Team} base",
-				BaseCapture.State.Held => ours ? "Your soldiers are holding the base" : "Defenders are holding the base",
-				_ => "The attackers left your base",
+				BaseCapture.State.Capturing => ours ? $"{home} is being captured!" : $"Capturing the {bases[i].Team} base",
+				BaseCapture.State.Held => ours && !Spectating.IsSpectating ? "Your soldiers are holding the base" : "Defenders are holding the base",
+				_ => $"{home} is no longer under attack",
 			};
 			_captureBar.Value = progress * 100f;
 			_capture.Show();
@@ -99,12 +100,14 @@ public partial class BattleOverlay : Control
 		{
 			BattleReferee.Outcome.Victory => "Victory",
 			BattleReferee.Outcome.Draw => "Draw",
+			BattleReferee.Outcome.Watched => winner == TeamMembership.NEUTRAL ? "Draw" : $"{winner} wins",
 			_ => "Defeat",
 		};
 		_details.Text = outcome switch
 		{
 			BattleReferee.Outcome.Victory => "Your team is the last one standing.",
 			BattleReferee.Outcome.Draw => "Nobody is left standing.",
+			BattleReferee.Outcome.Watched => winner == TeamMembership.NEUTRAL ? "Nobody is left standing." : "It is the last team standing.",
 			_ when winner == TeamMembership.NEUTRAL => $"{why} The others fight on.",
 			_ => $"{why} {winner} wins.",
 		};

@@ -21,6 +21,7 @@ public partial class ServerLifecycle : Node
 
 	private Guid _battleId;
 	private int _connectedPeers;
+	private int _connectedSpectators;
 	private bool _anyPeerJoined;
 	private bool _quitting;
 
@@ -55,28 +56,45 @@ public partial class ServerLifecycle : Node
 
 		var lingerEnd = Time.GetTicksMsec() + linger * 1000;
 		await ReportFinishAsync(statistics);
-		while (_connectedPeers > 0 && Time.GetTicksMsec() < lingerEnd)
+		while ((_connectedPeers > 0 || Spectating.Current.Count > 0) && Time.GetTicksMsec() < lingerEnd)
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		Quit(GameServerExit.Finished);
 	}
 
 	private void OnPeerConnected(long id)
 	{
-		_connectedPeers++;
 		_anyPeerJoined = true;
+		if (ServerAuth.Current.IsSpectator(id))
+		{
+			_connectedSpectators++;
+			return;
+		}
+		_connectedPeers++;
 		GD.Print($"ServerLifecycle: peer {id} connected ({_connectedPeers} connected)");
 	}
 
 	private void OnPeerDisconnected(long id)
 	{
+		if (ServerAuth.Current.IsSpectator(id))
+		{
+			_connectedSpectators--;
+			// By hand the bots fight on for the next one to watch; a battle of the API's was only for those who left.
+			if (ServerApi.IsConfigured)
+				QuitIfAbandoned();
+			return;
+		}
 		_connectedPeers--;
 		GD.Print($"ServerLifecycle: peer {id} disconnected ({_connectedPeers} connected)");
 
-		if (_connectedPeers <= 0 && !_quitting)
-		{
-			_quitting = true;
-			Quit(GameServerExit.Abandoned);
-		}
+		QuitIfAbandoned();
+	}
+
+	private void QuitIfAbandoned()
+	{
+		if (_connectedPeers > 0 || ServerApi.IsConfigured && _connectedSpectators > 0 || _quitting)
+			return;
+		_quitting = true;
+		Quit(GameServerExit.Abandoned);
 	}
 
 	private void OnJoinTimeout()

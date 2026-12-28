@@ -27,6 +27,8 @@ public partial class ServerAuth : Node
 	private SceneMultiplayer _multiplayer;
 	private readonly Dictionary<long, TicketIdentity> _identities = new();
 	private readonly HashSet<long> _verifying = new();
+	/// <summary>Never forgotten: whoever handles a peer leaving may still ask, and ids aren't used twice.</summary>
+	private readonly HashSet<long> _spectators = new();
 
 	public override void _Ready()
 	{
@@ -40,7 +42,13 @@ public partial class ServerAuth : Node
 			GD.Print("ServerAuth: not started by the API, accepting all peers");
 			// Still take part in the handshake: clients always authenticate (Main3d), and a
 			// server without an AuthCallback never answers them, so they'd never get through.
-			_multiplayer.AuthCallback = Callable.From<long, byte[]>((peerId, _) => _multiplayer.CompleteAuth((int)peerId));
+			_multiplayer.AuthCallback = Callable.From<long, byte[]>((peerId, data) =>
+			{
+				// Only here: to the API it is a ticket like any other, and not a valid one.
+				if (Encoding.UTF8.GetString(data) == Spectating.TICKET)
+					_spectators.Add(peerId);
+				_multiplayer.CompleteAuth((int)peerId);
+			});
 			return;
 		}
 
@@ -53,6 +61,9 @@ public partial class ServerAuth : Node
 	{
 		return _identities.GetValueOrDefault(peerId);
 	}
+
+	/// <summary>Whether the peer came to watch, not to play (Spectating). Still true once it has left.</summary>
+	public bool IsSpectator(long peerId) => _spectators.Contains(peerId);
 
 	private async void OnAuthData(long peerId, byte[] data)
 	{
@@ -75,7 +86,9 @@ public partial class ServerAuth : Node
 		}
 
 		_identities[peerId] = identity;
-		GD.Print($"ServerAuth: peer {peerId} authenticated as {identity.Name} ({identity.ProfileId})");
+		if (identity.IsSpectator)
+			_spectators.Add(peerId);
+		GD.Print($"ServerAuth: peer {peerId} authenticated as {identity.Name} ({identity.ProfileId}){(identity.IsSpectator ? ", to watch" : "")}");
 		_multiplayer.CompleteAuth((int)peerId);
 	}
 

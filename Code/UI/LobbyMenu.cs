@@ -68,7 +68,11 @@ public partial class LobbyMenu : Control, IGameMenu
 			row.Visible = true;
 			row.GetNode<Label>("Row/Name").Text = b.Name;
 			var host = b.Peers?.FirstOrDefault(p => p.Id == b.Owner)?.Name;
-			var players = $"{b.Peers?.Count ?? 0}/4 players";
+			// Only bots play there; whoever joins watches too.
+			bool watched = b.Peers?.Any(p => p.IsSpectator) == true;
+			var players = watched ? $"{b.Peers.Count(p => p.IsBot)} bots, to watch" : $"{b.Peers?.Count ?? 0}/4 players";
+			if (watched)
+				row.GetNode<Button>("Row/btnJoin").Text = "Watch";
 			row.GetNode<Label>("Row/Info").Text = string.IsNullOrEmpty(host) ? players : $"{host} · {players}";
 			var battleId = b.ID;
 			row.GetNode<Button>("Row/btnJoin").Pressed += () => BattleSelected(battleId);

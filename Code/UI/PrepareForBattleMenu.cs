@@ -61,6 +61,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		_shownMap = null;
 		_minimap.Clear();
 		_deployButton.Disabled = true;
+		_deployButton.Visible = !Main3d.Current.Session.IsSpectator;
 		_progress.Text = string.Empty;
 		// Picked once the map is here (OnMapReceived).
 		_armyGrid.SetLayout(Main3d.Current.Session.ArmyLayout);
@@ -170,6 +171,11 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 		_shownMap = map;
 		_minimap.SetMap(ImageTexture.CreateFromImage(Minimap.CreateImage(map)), Minimap.MapInset(map));
 		DrawMapIcons();
+		if (Main3d.Current.Session.IsSpectator)
+		{
+			_status.Text = "Waiting for the bots...";
+			return;
+		}
 		_deployButton.Disabled = false;
 		_armyPanel.Visible = true;
 		_status.Text = "Choose your army for this map, then Deploy.";

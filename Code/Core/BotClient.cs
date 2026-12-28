@@ -247,7 +247,9 @@ public partial class BotClient : Node
 			if (Main3d.Current.Map != level || reply?.Orders == null)
 				return;
 			foreach (var order in reply.Orders)
-				if (!BattleCommands.Current.CarryOut(team, order))
+				if (BattleCommands.Current.CarryOut(team, order))
+					Spectating.Current.ShowOrder(team, order);
+				else
 					GD.PrintErr($"BotClient: order of {bot.Name} ignored: {JsonSerializer.Serialize(order)}");
 		}
 		catch (Exception e)

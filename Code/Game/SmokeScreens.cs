@@ -221,7 +221,7 @@ public partial class SmokeScreens : Node
 		var path = PathOf(unit);
 		_readyAt[path] = Time.GetTicksMsec() + (ulong)(COOLDOWN * 1000f);
 		if (IsNetworkServer)
-			foreach (var (peer, theirs) in BattleNetwork.Current.ReadyPlayers())
+			foreach (var (peer, theirs) in BattleNetwork.Current.ReadyViewers())
 				if (theirs == team)
 					RpcId(peer, nameof(ReceiveCooldown), path, COOLDOWN);
 	}
@@ -272,7 +272,7 @@ public partial class SmokeScreens : Node
 
 		AddCloud(center, 0f);
 		if (IsNetworkServer)
-			foreach (var (peer, _) in BattleNetwork.Current.ReadyPlayers())
+			foreach (var (peer, _) in BattleNetwork.Current.ReadyViewers())
 				RpcId(peer, nameof(AddCloud), center, 0f);
 	}
 

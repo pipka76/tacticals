@@ -19,6 +19,11 @@ public partial class NotificationFeed : VBoxContainer
 	[Export] public float MergeSeconds = 5f;
 	[Export] public float MergeRadius = 40f;
 
+	/// <summary>Lines at the left edge, not the right.</summary>
+	[Export] public bool AlignLeft;
+	/// <summary>No sound with a new line.</summary>
+	[Export] public bool Silent;
+
 	private static readonly StringName SOUND = "notification";
 
 	private class Line
@@ -94,7 +99,8 @@ public partial class NotificationFeed : VBoxContainer
 		MoveChild(added.Button, 0);
 		while (_lines.Count > MaxLines)
 			RemoveLine(_lines.Count - 1);
-		Main3d.Current.Audio?.PlayUi(SOUND);
+		if (!Silent)
+			Main3d.Current.Audio?.PlayUi(SOUND);
 	}
 
 	public void Clear()
@@ -138,7 +144,7 @@ public partial class NotificationFeed : VBoxContainer
 		{
 			Text = line.Text,
 			Icon = line.Icon,
-			SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+			SizeFlagsHorizontal = AlignLeft ? SizeFlags.ShrinkBegin : SizeFlags.ShrinkEnd,
 			// Never takes keyboard focus: Space (move) would press it.
 			FocusMode = FocusModeEnum.None,
 			// On the press: a new line could push this one from under the mouse before the release.

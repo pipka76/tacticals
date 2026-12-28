@@ -200,7 +200,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		float width = viewport.GetVisibleRect().Size.X;
 		bool mapOpen = BattleHud.Current?.IsMapOpen == true;
 		// Nor while pointing at a notification: they sit at that edge.
-		if (width > 0f && !mapOpen && BattleHud.Current?.IsPointerOverFeed != true)
+		if (width > 0f && !mapOpen && BattleHud.Current?.IsPointerOverFeed != true
+			&& Spectating.Current?.IsPointerOverFeed != true)
 		{
 			float edge = width * EDGE_YAW_PERCENT;
 			float mouseX = viewport.GetMousePosition().X;
@@ -219,7 +220,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			}
 
 			// Match existing convention: decreasing CameraYaw rotates right.
-			CameraYaw += strength * EDGE_YAW_SPEED * (float)delta;
+			CameraYaw += strength * EDGE_YAW_SPEED * (float)Spectating.RealDelta(delta);
 		}
 		
 		if (IsSelecting && !_possibleDragging && !IsDragging && Input.IsActionPressed("select_entity"))
@@ -281,7 +282,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
         }
 
         // Before the start, or after the end: look around and select, but the server takes no orders.
-        if (BattleReferee.Current?.AcceptsOrders == false)
+        // A spectator gives none at all.
+        if (BattleReferee.Current?.AcceptsOrders == false || Spectating.IsSpectating)
         {
             IsMoveArmy = IsPatrolArmy = IsBoarding = IsExiting = IsBuilding = IsFiring = IsSmoking = false;
             _IsMoveArmyReleased = _IsPatrolArmyReleased = false;

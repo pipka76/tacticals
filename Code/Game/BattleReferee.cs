@@ -38,6 +38,8 @@ public partial class BattleReferee : Node
 		Defeat,
 		Victory,
 		Draw,
+		/// <summary>For a spectator: only who won.</summary>
+		Watched,
 	}
 
 	/// <summary>Why a team is out.</summary>
@@ -112,6 +114,11 @@ public partial class BattleReferee : Node
 	{
 		if (CurrentPhase == Phase.Starting)
 			_sentProgress = default; // Told again to everyone, this one included.
+		else if (Spectating.Current.IsSpectator(peer))
+		{
+			if (CurrentPhase == Phase.Running)
+				RpcId(peer, nameof(ReceiveStarted));
+		}
 		else if (_out.TryGetValue(team, out var reason))
 			RpcId(peer, nameof(ReceiveResult), (int)Outcome.Defeat, (int)TeamMembership.NEUTRAL, (int)reason);
 		else if (CurrentPhase == Phase.Running)
@@ -202,7 +209,10 @@ public partial class BattleReferee : Node
 		{
 			// The others fight on; these have their result already.
 			foreach (var team in fallen)
+			{
 				SendResult(team, Outcome.Defeat, TeamMembership.NEUTRAL);
+				Spectating.Current.ShowOut(team);
+			}
 			return;
 		}
 
@@ -222,6 +232,9 @@ public partial class BattleReferee : Node
 			SendResult(team, Outcome.Victory, winner);
 		foreach (var team in _out.Keys)
 			SendResult(team, draw && lastFallen.Contains(team) ? Outcome.Draw : Outcome.Defeat, winner);
+
+		foreach (var (peer, _) in Spectating.Current.Ready())
+			RpcId(peer, nameof(ReceiveResult), (int)Outcome.Watched, (int)winner, (int)default(OutReason));
 
 		var statistics = JsonSerializer.Serialize(new
 		{

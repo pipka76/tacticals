@@ -19,6 +19,8 @@ public partial class BattleMenu : Control, IGameMenu
 	private Button _readyButton;
 	private Button _startButton;
 	private Button _addBotButton;
+	private Button _watchButton;
+	private Label _you;
 	private Label _status;
 	private Timer _pollTimer;
 	private bool _refreshing;
@@ -36,7 +38,10 @@ public partial class BattleMenu : Control, IGameMenu
 		_addBotButton.Visible = false;
 		_addBotButton.Disabled = false;
 		_status.Text = string.Empty;
+		_watchButton.Visible = false;
+		_watchButton.Disabled = false;
 		ShowReady(false);
+		ShowWatching(false);
 		GetNode<Label>("Panel/VBox/Me/Row/MyName").Text =
 			BattleServer.Current.CurrentProfile?.Name ?? "---";
 		ClearPlayers();
@@ -50,6 +55,8 @@ public partial class BattleMenu : Control, IGameMenu
 		_readyButton = GetNode<Button>("Panel/VBox/Me/Row/btnReady");
 		_startButton = GetNode<Button>("btnStartGame");
 		_addBotButton = GetNode<Button>("Panel/VBox/btnAddBot");
+		_watchButton = GetNode<Button>("Panel/VBox/Me/Row/btnWatch");
+		_you = GetNode<Label>("Panel/VBox/Me/Row/You");
 		_status = GetNode<Label>("Panel/VBox/Status");
 		_pollTimer = GetNode<Timer>("PollTimer");
 		this.VisibilityChanged += () =>
@@ -66,6 +73,34 @@ public partial class BattleMenu : Control, IGameMenu
 	{
 		_readyButton.ThemeTypeVariation = ready ? "PrimaryButton" : "";
 		_readyButton.Text = ready ? "Ready ✓" : "Ready";
+	}
+
+	/// <summary>Someone who watches has no army to be ready with.</summary>
+	private void ShowWatching(bool watching)
+	{
+		Main3d.Current.Session.IsSpectator = watching;
+		_readyButton.Visible = !watching;
+		_you.Text = watching ? "You watch" : "You";
+		_watchButton.Text = watching ? "Play instead" : "Watch";
+		GetNode<Label>("Panel/VBox/Hint").Text = watching
+			? "Only bots play in this battle. It can start with two or three of them."
+			: "Mark yourself ready. The battle's owner starts it once everyone is.";
+	}
+
+	private async void OnWatchPressed()
+	{
+		_watchButton.Disabled = true;
+		bool watch = !Main3d.Current.Session.IsSpectator;
+		var error = await BattleServer.Current.SetSpectating(BattleId, watch);
+		_status.Text = error ?? string.Empty;
+		_watchButton.Disabled = false;
+		// Either way the API has us as not ready to play now.
+		if (error == null)
+		{
+			_readyButton.SetPressedNoSignal(false);
+			ShowReady(false);
+		}
+		RefreshBattle();
 	}
 
 	private async void OnReadyToPlay(bool toggled_on)
@@ -105,6 +140,9 @@ public partial class BattleMenu : Control, IGameMenu
 
 		GetNode<Label>("Header/Row/Center/BattleName").Text = battle.Name.ToUpperInvariant();
 
+		bool watching = battle.Peers.First(p => p.Id == myId).IsSpectator;
+		ShowWatching(watching);
+
 		if (battle.IsRunning)
 		{
 			// The owner started it; its game server is up.
@@ -123,7 +161,7 @@ public partial class BattleMenu : Control, IGameMenu
 			newp.Name = p.Id.ToString();
 			newp.GetNode<Label>("Row/Name").Text = p.Name;
 			var ready = newp.GetNode<Label>("Row/Ready");
-			ready.Text = p.IsReady ? "READY ✓" : "NOT READY";
+			ready.Text = p.IsSpectator ? "WATCHING" : p.IsReady ? "READY ✓" : "NOT READY";
 			// Olive when ready, muted grey-green while not.
 			ready.AddThemeColorOverride("font_color", p.IsReady ? new Color(0.31f, 0.42f, 0.227f) : new Color(0.353f, 0.388f, 0.337f));
 			var remove = newp.GetNode<Button>("Row/btnRemove");
@@ -133,9 +171,12 @@ public partial class BattleMenu : Control, IGameMenu
 			_playersList.AddChild(newp);
 		}
 
-		_addBotButton.Visible = battle.Owner == myId && battle.Peers.Count < MAX_PLAYERS_WITH_BOTS;
-		// Same rule the API enforces on battle/start.
-		_startButton.Visible = battle.Owner == myId && battle.Peers.All(p => p.IsReady);
+		int fighters = battle.Peers.Count(p => !p.IsSpectator);
+		_addBotButton.Visible = battle.Owner == myId && fighters < MAX_PLAYERS_WITH_BOTS;
+		// Whoever watches sees every side, so only while no other person is here.
+		_watchButton.Visible = battle.Owner == myId && battle.Peers.All(p => p.IsBot || p.Id == myId);
+		// Same rules the API enforces on battle/start.
+		_startButton.Visible = battle.Owner == myId && battle.Peers.All(p => p.IsReady) && (!watching || fighters >= 2);
 	}
 
 	private async void OnAddBotPressed()

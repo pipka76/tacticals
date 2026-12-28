@@ -453,6 +453,53 @@ public partial class Player : Node3D
 		else
 			_hasHover = MouseRaycastToTerrain(out _hoverPos, out _hoverNormal);
 
+		// Someone watching only has the camera.
+		if (!Spectating.IsSpectating)
+			HandleCommands(map, bigMap != null);
+
+		if (_inputs.MapToggle)
+		{
+			if (map != null)
+			{
+				map.ToggleMinimap();
+				_inputs.MapToggle = false;
+            }
+        }
+		
+		this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)Spectating.RealDelta(delta) * CAM_MOVE_SPEED;
+		// Right click on the big map: look at that spot and close the map.
+		if (bigMap != null && _hasHover && Input.IsActionJustPressed("context_menu"))
+		{
+			LookAtGround(map, _hoverPos);
+			// Deferred: PlayerInput runs after this and, with the map already closed, would take the
+			// same right click for a cancel.
+			Callable.From(map.ToggleMinimap).CallDeferred();
+		}
+		// A clicked notification: the same jump.
+		if (map != null && _inputs.LookAtRequest is { } spot)
+			LookAtGround(map, new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
+		_inputs.LookAtRequest = null;
+		if (map != null)
+			KeepViewOnMap(map);
+
+		// Last, so a route committed on this frame is already cleared when the marker is drawn.
+		if (_placement != null)
+			_commandCursor?.RenderPlacement(_placementPos, _placementNormal, _placementYaw, _placement.Radius, _placementPlaceable);
+		else
+			_commandCursor?.Render(bigMap != null || Spectating.IsSpectating ? CommandMode.None : _inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
+				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
+				!_hasHover || _inputs.Mode switch
+				{
+					CommandMode.Fire => AnyGunCanFireAt(_hoverPos),
+					CommandMode.Smoke => SmokeScreens.Current.NearestReady(SelectedUnits(map), _hoverPos) is { } thrower
+						&& SmokeScreens.FlatDistance(thrower.GlobalPosition, _hoverPos) <= SmokeScreens.RANGE,
+					_ => true,
+				}, BattleHud.Current?.WaypointColor(_waypointRed) ?? default);
+	}
+
+	/// <summary>Everything the player orders and selects this frame, by the palette, keys and clicks.</summary>
+	private void HandleCommands(IGameMap map, bool mapOpen)
+	{
 		// Read every frame so a stray right click is not left over for the next placement.
 		bool cancel = _inputs.IsCancelPressed;
 
@@ -464,7 +511,7 @@ public partial class Player : Node3D
 		if (_placement != null)
 		{
 			// Placing a structure needs the battlefield: it waits while the big map is open.
-			if (bigMap == null)
+			if (!mapOpen)
 				HandlePlacement(cancel);
 		}
 		else if (_inputs.IsSelecting)
@@ -517,45 +564,6 @@ public partial class Player : Node3D
 	        GameDebug.Current?.RegisterPath(_moveWaypoints.ToArray(), false);
         if ((_inputs.IsPatrolArmy || _inputs.ArmedMode == CommandMode.Patrol) && _patrolWaypoints.Count > 0)
 	        GameDebug.Current?.RegisterPatrolPath(_patrolWaypoints.ToArray());
-
-		if (_inputs.MapToggle)
-		{
-			if (map != null)
-			{
-				map.ToggleMinimap();
-				_inputs.MapToggle = false;
-            }
-        }
-		
-		this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)delta * CAM_MOVE_SPEED;
-		// Right click on the big map: look at that spot and close the map.
-		if (bigMap != null && _hasHover && Input.IsActionJustPressed("context_menu"))
-		{
-			LookAtGround(map, _hoverPos);
-			// Deferred: PlayerInput runs after this and, with the map already closed, would take the
-			// same right click for a cancel.
-			Callable.From(map.ToggleMinimap).CallDeferred();
-		}
-		// A clicked notification: the same jump.
-		if (map != null && _inputs.LookAtRequest is { } spot)
-			LookAtGround(map, new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
-		_inputs.LookAtRequest = null;
-		if (map != null)
-			KeepViewOnMap(map);
-
-		// Last, so a route committed on this frame is already cleared when the marker is drawn.
-		if (_placement != null)
-			_commandCursor?.RenderPlacement(_placementPos, _placementNormal, _placementYaw, _placement.Radius, _placementPlaceable);
-		else
-			_commandCursor?.Render(bigMap != null ? CommandMode.None : _inputs.Mode, _hasHover, _hoverPos, _hoverNormal,
-				_hasHover ? _godCamera.GlobalPosition.DistanceTo(_hoverPos) : 0f,
-				!_hasHover || _inputs.Mode switch
-				{
-					CommandMode.Fire => AnyGunCanFireAt(_hoverPos),
-					CommandMode.Smoke => SmokeScreens.Current.NearestReady(SelectedUnits(map), _hoverPos) is { } thrower
-						&& SmokeScreens.FlatDistance(thrower.GlobalPosition, _hoverPos) <= SmokeScreens.RANGE,
-					_ => true,
-				}, BattleHud.Current?.WaypointColor(_waypointRed) ?? default);
 	}
 
 	/// <summary>

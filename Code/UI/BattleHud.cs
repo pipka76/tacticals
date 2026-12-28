@@ -87,6 +87,13 @@ public partial class BattleHud : Control
 	private Control _bigMap;
 	private MinimapView _bigMapView;
 	private TeamMembership? _team;
+	/// <summary>A player's colours; a spectator's follow the team they watch.</summary>
+	private Color _friendlyColor, _enemyColor;
+	private static readonly Color SPECTATED_ENEMY = new(1f, 0.75f, 0.2f);
+	/// <summary>A spectator just switched teams: until then (msec) whatever turns up was known already.</summary>
+	private ulong _quietUntil;
+	private const ulong SWITCH_QUIET_MS = 1000;
+	private bool IsQuiet => Time.GetTicksMsec() < _quietUntil;
 	/// <summary>The local player's team, while in a level.</summary>
 	public TeamMembership? Team => _team;
 	/// <summary>Enemy bases our units have had in view, by position: they stay on the map.</summary>
@@ -127,6 +134,7 @@ public partial class BattleHud : Control
 	public override void _Ready()
 	{
 		Current = this;
+		(_friendlyColor, _enemyColor) = (FriendlyColor, EnemyColor);
 		_cornerFrame = GetNode<Control>("MinimapArea/MinimapFrame");
 		_cornerMap = GetNode<MinimapView>("MinimapArea/MinimapFrame/Margin/Minimap");
 		_feed = GetNode<NotificationFeed>("Notifications");
@@ -309,10 +317,33 @@ public partial class BattleHud : Control
 		_feed.SetMapWidth(_cornerFrame.Size.X);
 	}
 
-	/// <summary>The local player's team; only its units are drawn on the minimap.</summary>
+	/// <summary>
+	/// The local player's team; only its units are drawn on the minimap. A spectator may switch it
+	/// (Spectating): what the last team knew is forgotten, and what the new one knows already is no news.
+	/// Theirs are shown in the team's own colour, as there is no "ours".
+	/// </summary>
 	public void SetTeam(TeamMembership team)
 	{
 		_team = team;
+		if (!Spectating.IsSpectating)
+			return;
+
+		ForgetTeam();
+		_feed.Clear();
+		_quietUntil = Time.GetTicksMsec() + SWITCH_QUIET_MS;
+		FriendlyColor = Soldier.TeamColor(team);
+		// The marks don't say whose they are, so for red neither blue nor green would do.
+		EnemyColor = team == TeamMembership.RED ? SPECTATED_ENEMY : _enemyColor;
+	}
+
+	/// <summary>What we have seen and announced as the team we are.</summary>
+	private void ForgetTeam()
+	{
+		_deaths.Clear();
+		_foundBases.Clear();
+		_announced.Clear();
+		_announcedKills.Clear();
+		_ours.Clear();
 	}
 
 	/// <summary>
@@ -375,11 +406,8 @@ public partial class BattleHud : Control
 		Hide();
 		SetMapOpen(false);
 		_team = null;
-		_deaths.Clear();
-		_foundBases.Clear();
-		_announced.Clear();
-		_announcedKills.Clear();
-		_ours.Clear();
+		ForgetTeam();
+		(FriendlyColor, EnemyColor) = (_friendlyColor, _enemyColor);
 		_waypoints.Clear();
 		_markers.Clear();
 		_feed.Clear();
@@ -405,7 +433,8 @@ public partial class BattleHud : Control
 		view.SetFog(FogOfWar.Current?.Texture);
 		// With the debug overlay on, the routes it draws on the battlefield show on the map too.
 		var debug = GameDebug.Current;
-		view.SetRoutes(debug != null && debug.IsEnabled ? debug.Paths() : null);
+		view.SetRoutes(debug != null && debug.IsEnabled ? debug.Paths()
+			: Spectating.IsSpectating ? SpectatorView.Current.Routes : null);
 	}
 
 	/// <summary>The icon of the villagers' camp at <paramref name="camp"/>, for any MinimapView.</summary>
@@ -428,7 +457,8 @@ public partial class BattleHud : Control
 			bool ours = b.Team == _team.Value;
 			if (!ours && FogOfWar.Current?.IsSeen(b.Position) == true)
 				_foundBases.Add(b.Position);
-			if (!ours && !_foundBases.Contains(b.Position))
+			// A spectator watches bots, and those are told where the bases are.
+			if (!ours && !_foundBases.Contains(b.Position) && !Spectating.IsSpectating)
 				continue;
 
 			var state = BaseCapture.Current.Of(i).State;
@@ -491,7 +521,7 @@ public partial class BattleHud : Control
 				_seenDead.Add(id);
 				var now = Time.GetTicksMsec();
 				if (!_deaths.TryGetValue(id, out var diedAt))
-					_deaths[id] = diedAt = now;
+					_deaths[id] = diedAt = IsQuiet ? 0 : now;
 				float left = Spotting.DeadSeconds - (now - diedAt) / 1000f;
 				if (left <= 0f)
 					continue;
@@ -543,7 +573,7 @@ public partial class BattleHud : Control
 			if (mark.State == Spotting.MarkState.Dead)
 			{
 				_killMarks.Add(mark.Id);
-				if (_announcedKills.Add(mark.Id))
+				if (_announcedKills.Add(mark.Id) && !IsQuiet)
 					_feed.Push(SkullIcon, mark.Kind == Spotting.MarkKind.Soldier ? "Enemy soldier killed"
 						: $"Enemy {mark.Kind.ToString().ToLower()} destroyed", EnemyColor, mark.Position);
 				continue;
@@ -551,7 +581,7 @@ public partial class BattleHud : Control
 			if (mark.State is not (Spotting.MarkState.Spotted or Spotting.MarkState.Lost))
 				continue;
 			_marked.Add(mark.Id);
-			if (mark.State == Spotting.MarkState.Spotted && _announced.Add(mark.Id))
+			if (mark.State == Spotting.MarkState.Spotted && _announced.Add(mark.Id) && !IsQuiet)
 				_feed.Push(IconFor(mark.Kind), $"{mark.Kind} spotted", EnemyColor, mark.Position);
 		}
 		_announced.IntersectWith(_marked);

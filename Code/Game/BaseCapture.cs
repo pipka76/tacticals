@@ -141,7 +141,7 @@ public partial class BaseCapture : Node
 		}
 
 		_capturing = capturing;
-		foreach (var (peer, team) in BattleNetwork.Current.ReadyPlayers())
+		foreach (var (peer, team) in BattleNetwork.Current.ReadyViewers())
 			Tell(peer, team, bases);
 	}
 
@@ -191,6 +191,13 @@ public partial class BaseCapture : Node
 			? _knowFallen.TryGetValue(index, out var know) && know.Contains(team)
 			: BattleNetwork.Current.HostBases[index].Team == team || (index < _capturing.Length && _capturing[index].Contains(team));
 		return knows ? capture : default;
+	}
+
+	/// <summary>Server: a spectator looks through another team's eyes now; their client has forgotten what the last one knew.</summary>
+	public void TellAnew(long peer, TeamMembership team)
+	{
+		_sent.Remove(peer);
+		Tell(peer, team, BattleNetwork.Current.HostBases);
 	}
 
 	private void Tell(long peer, TeamMembership team, IReadOnlyList<TeamBase> bases)
