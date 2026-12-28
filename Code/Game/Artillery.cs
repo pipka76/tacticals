@@ -41,6 +41,8 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// <summary>Too close and the shell would burst on the crew; too far and it falls short.</summary>
     public const float MIN_RANGE = 25f;
     public const float MAX_RANGE = 400f;
+    /// <summary>How far away its shot is heard, which gives it away (Spotting.OnShot).</summary>
+    private const float HEARD_RANGE = 500f;
     private const float RELOAD_TIME = 15f;
     private const float TURN_SPEED = 40f; // deg per second
     private const float AIM_TOLERANCE = 2f; // deg
@@ -285,6 +287,7 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     {
         _reloadT = RELOAD_TIME;
         Main3d.Current.Audio.Play3D("artillery_fire", GlobalPosition);
+        Spotting.Current?.OnShot(this, HEARD_RANGE);
 
         var forward = GlobalBasis.Orthonormalized() * Vector3.Forward;
         var muzzle = GlobalPosition + forward * MUZZLE_AHEAD + Vector3.Up * MUZZLE_HEIGHT;

@@ -10,7 +10,8 @@ using tacticals.Code.Game;
 ///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
 ///   further, inside his binoculars' cone.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
-///   in place of the soldier manning it.
+///   in place of the soldier manning it. A tank or gun that fires is heard far off (OnShot) and
+///   Spotted for HeardSeconds, seen or not.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
 /// - Dead: the team saw it die, or landed the killing hit (TeamEntity.LastHitBy); a skull for
@@ -32,6 +33,8 @@ public partial class Spotting : Node
 
 	public const float LostSeconds = 60f;
 	public const float DeadSeconds = 6f;
+	/// <summary>How long a shot heard keeps whoever fired it Spotted; after that the mark is Lost as usual.</summary>
+	public const float HeardSeconds = 1f;
 	private const float TickSeconds = 0.25f;
 	private const float EyeHeight = 1.5f;
 	private const float AimHeight = 1.2f;
@@ -71,6 +74,8 @@ public partial class Spotting : Node
 		/// as long as they are where they were seen: this is where.
 		/// </summary>
 		public readonly Dictionary<ulong, Vector2> Remembered = new();
+		/// <summary>Enemies heard firing, by seconds they stay Spotted for it.</summary>
+		public readonly Dictionary<ulong, float> Heard = new();
 	}
 
 	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN };
@@ -78,6 +83,8 @@ public partial class Spotting : Node
 	// Server / offline.
 	private readonly Dictionary<TeamMembership, TeamKnowledge> _knowledge = new();
 	private double _tick;
+	/// <summary>Who fired since the last tick, and how far it is heard.</summary>
+	private readonly Dictionary<ulong, float> _shots = new();
 	// Filled anew every tick; kept so that they aren't garbage every tick.
 	private readonly List<TeamEntity> _units = new();
 	private readonly HashSet<TeamEntity> _hideable = new();
@@ -186,8 +193,20 @@ public partial class Spotting : Node
 	public void Clear()
 	{
 		_knowledge.Clear();
+		_shots.Clear();
 		_received.Clear();
 		_tick = 0;
+	}
+
+	/// <summary>
+	/// Server / offline: <paramref name="shooter"/> fired, heard <paramref name="range"/> metres around:
+	/// with the next tick every enemy team with a unit that near has it Spotted for HeardSeconds. It
+	/// stays hidden on the battlefield (IsInView), and who fires at it still needs a line of sight.
+	/// </summary>
+	public void OnShot(TeamEntity shooter, float range)
+	{
+		if (Multiplayer.IsServer())
+			_shots[shooter.GetInstanceId()] = range;
 	}
 
 	public override void _PhysicsProcess(double delta)
@@ -212,9 +231,11 @@ public partial class Spotting : Node
 		{
 			var known = KnowledgeOf(team);
 			var (spotters, posts) = LookoutsOf(GetTree(), team, units);
+			Listen(known, units, spotters, posts);
 			Update(team, known, units, spotters, posts);
 			UpdateShown(team, known, hideable, spotters, posts);
 		}
+		_shots.Clear();
 
 		if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer && BattleNetwork.Current != null)
 		{
@@ -403,8 +424,8 @@ public partial class Spotting : Node
 		bool IsNear(TeamEntity ours) => Flat(ours).DistanceSquaredTo(at) <= NearRadius * NearRadius
 			&& !SmokeScreens.Blocks(ours.GlobalPosition + Vector3.Up * EyeHeight, entity.GlobalPosition + Vector3.Up * AimHeight);
 
-		// A living enemy unit was looked for just now, for its mark.
-		if (known.Marks.TryGetValue(entity.GetInstanceId(), out var mark) && mark.State == MarkState.Spotted)
+		// A living enemy unit was looked for just now, for its mark - unless that is there for its noise.
+		if (!known.Heard.ContainsKey(entity.GetInstanceId()) && known.Marks.TryGetValue(entity.GetInstanceId(), out var mark) && mark.State == MarkState.Spotted)
 			return true;
 		// A crate is lower than the aim point, so the look goes just over it.
 		if (entity is Crate)
@@ -413,6 +434,36 @@ public partial class Spotting : Node
 	}
 
 	private static Vector2 Flat(TeamEntity entity) => new(entity.GlobalPosition.X, entity.GlobalPosition.Z);
+
+	/// <summary>Who of those that fired since the last tick the team hears, whichever side they are on (Update looks at that).</summary>
+	private void Listen(TeamKnowledge known, List<TeamEntity> units, List<TeamEntity> spotters, List<ILookout> posts)
+	{
+		foreach (var id in CopyOf(known.Heard.Keys))
+		{
+			float left = known.Heard[id] - TickSeconds;
+			if (left > 0f)
+				known.Heard[id] = left;
+			else
+				known.Heard.Remove(id);
+		}
+
+		if (_shots.Count == 0)
+			return;
+		foreach (var unit in units)
+			if (_shots.TryGetValue(unit.GetInstanceId(), out var range) && IsHeard(Flat(unit), range, spotters, posts))
+				known.Heard[unit.GetInstanceId()] = HeardSeconds;
+	}
+
+	private static bool IsHeard(Vector2 at, float range, List<TeamEntity> spotters, List<ILookout> posts)
+	{
+		foreach (var spotter in spotters)
+			if (Flat(spotter).DistanceSquaredTo(at) <= range * range)
+				return true;
+		foreach (var post in posts)
+			if (post is TeamEntity structure && Flat(structure).DistanceSquaredTo(at) <= range * range)
+				return true;
+		return false;
+	}
 
 	private static void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units,
 		List<TeamEntity> spotters, List<ILookout> posts)
@@ -472,7 +523,7 @@ public partial class Spotting : Node
 			// Revived / reused node: judge its next death afresh.
 			known.HandledDead.Remove(id);
 
-			if (enemy.IsVisibleInTree() && IsSeenBy(spotters, posts, enemy))
+			if (enemy.IsVisibleInTree() && (known.Heard.ContainsKey(id) || IsSeenBy(spotters, posts, enemy)))
 			{
 				known.Marks[id] = new EnemyMark
 				{

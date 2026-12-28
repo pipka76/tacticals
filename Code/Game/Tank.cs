@@ -61,6 +61,11 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private TeamEntity _enemyTarget;
     /// <summary>An enemy a teammate spots near (Spotting.NearestSpotted) that the idle tank turns towards.</summary>
     private TeamEntity _alertTarget;
+    /// <summary>
+    /// Where that enemy is, or was when last spotted: the idle tank finishes its turn there even if it
+    /// is out of sight again by then - a gun heard firing is spotted only for a moment.
+    /// </summary>
+    private Vector3? _alertSpot;
     /// <summary>Reload countdown: the gun fires again once it is down to zero.</summary>
     private double _attackT = 0.0;
 	private const float TURRET_SPEED = 40.0f; // deg per second
@@ -77,6 +82,8 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// <summary>Closer than this the shell would burst on the tank itself.</summary>
     private const float MIN_RANGE = 12f;
     private const float MAX_RANGE = 70f;
+    /// <summary>How far away its shot is heard, which gives it away (Spotting.OnShot).</summary>
+    private const float HEARD_RANGE = 200f;
     private const float AWARE_RADIUS = MAX_RANGE;
     private const float RELOAD_TIME = 8f;
     private const float AIM_TOLERANCE = 3f; // deg
@@ -496,6 +503,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private void FireShell(Vector3 target)
     {
         Main3d.Current.Audio.Play3D("metal_hit_heavy", GlobalPosition);   // placeholder until there is a cannon sound
+        Spotting.Current?.OnShot(this, HEARD_RANGE);
 
         var forward = GlobalBasis.Orthonormalized() * Vector3.Forward;
         var muzzle = GlobalPosition + forward * MUZZLE_AHEAD + Vector3.Up * MUZZLE_HEIGHT;
@@ -666,6 +674,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
     /// <summary>One frame of driving towards a flat point, the hull laid over the slope it is on.</summary>
     private void DriveTowards(Vector3 target, double delta)
     {
+        _alertSpot = null;
         var step = StepTowards(target, delta, MOVE_SPEED * (1f - _fellDrag), out var steer, out var n);
         if (step == StepResult.Degenerate)
             return;
@@ -720,6 +729,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
 	    if (enemy != null)
 	    {
 		    _alertTarget = null;
+		    _alertSpot = null;
 		    _enemyTarget = enemy as TeamEntity;
 		    SetNewState(TeamEntityStates.ATTACK);
 		    return true;
@@ -739,10 +749,20 @@ public partial class Tank : MovableTeamEntity, IPassengers
 		    return;
 	    }
 	    if (IsMemberOf(TeamMembership.NEUTRAL) || HoldFire)
+	    {
 		    _alertTarget = null;
+		    _alertSpot = null;
+	    }
 
-	    if (_alertTarget != null && GodotObject.IsInstanceValid(_alertTarget) && !HasPendingStates)
-		    TurnTowards(_alertTarget.GlobalPosition, delta, out _);
+	    bool spotted = _alertTarget != null && GodotObject.IsInstanceValid(_alertTarget);
+	    if (spotted)
+		    _alertSpot = _alertTarget.GlobalPosition;
+	    if (_alertSpot is Vector3 spot && !HasPendingStates)
+	    {
+		    float diff = TurnTowards(spot, delta, out float step);
+		    if (!spotted && Mathf.Abs(diff) <= step)
+			    _alertSpot = null;
+	    }
 
 	    TransitionToNextState();
     }
