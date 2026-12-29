@@ -28,6 +28,8 @@ public partial class GameDebug : Node
 	private List<Rect2> _blockedCellRegister = new List<Rect2>();
 	private ImmediateMesh _immediateMesh;
 	private MeshInstance3D _meshInstance;
+	/// <summary>The line surface is begun by the frame's first line: ending an empty one is an error.</summary>
+	private bool _linesOpen;
 	/// <summary>See-through fills go in a mesh of their own: the line mesh is opaque and draws lines only.</summary>
 	private ImmediateMesh _fillMesh;
 	private MeshInstance3D _fillInstance;
@@ -131,13 +133,13 @@ public partial class GameDebug : Node
 		_fillMesh.ClearSurfaces();
 		if (IsEnabled)
 		{
-			_immediateMesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
-			
 			DrawSightOutlines();
 			DrawPatrolPaths();
 			DrawBlockedAreas();
 
-			_immediateMesh.SurfaceEnd();
+			if (_linesOpen)
+				_immediateMesh.SurfaceEnd();
+			_linesOpen = false;
 
 			DrawSightFills();
 		}
@@ -172,6 +174,11 @@ public partial class GameDebug : Node
 
 	private void DrawLine(Vector3 from, Vector3 to, Color color)
 	{
+		if (!_linesOpen)
+		{
+			_immediateMesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
+			_linesOpen = true;
+		}
 		_immediateMesh.SurfaceSetColor(color);
 		_immediateMesh.SurfaceAddVertex(from);
 		_immediateMesh.SurfaceAddVertex(to);

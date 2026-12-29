@@ -283,7 +283,13 @@ public partial class ProjectileManager : Node3D
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
-        if (_projs.Count == 0) return;
+        if (_projs.Count == 0)
+        {
+            // On a client the server's word (EndCosmetic) removes the last round between two steps:
+            // its line would otherwise stay in the air until the next shot.
+            ClearDebugLines();
+            return;
+        }
 
         var space = GetWorld3D().DirectSpaceState;
 
@@ -420,8 +426,6 @@ public partial class ProjectileManager : Node3D
         Vector3 min = default;
         Vector3 max = default;
 
-        _debugMesh.SurfaceBegin(Mesh.PrimitiveType.Lines, _debugMaterial);
-
         for (int i = 0; i < _projs.Count; i++)
         {
             var p = _projs[i];
@@ -440,6 +444,8 @@ public partial class ProjectileManager : Node3D
 
                 if (!any)
                 {
+                    // Begun by the first line: ending an empty surface is an error.
+                    _debugMesh.SurfaceBegin(Mesh.PrimitiveType.Lines, _debugMaterial);
                     any = true;
                     min = prev;
                     max = prev;
@@ -457,7 +463,8 @@ public partial class ProjectileManager : Node3D
             }
         }
 
-        _debugMesh.SurfaceEnd();
+        if (any)
+            _debugMesh.SurfaceEnd();
 
         if (_debugMeshInstance != null)
         {
