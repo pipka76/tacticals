@@ -350,6 +350,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         if (TrySightThroughWindow(_enemyTarget, aim, out var window))
         {
             StepTo(Occupant, window);
+            Spotting.Current?.ShowTarget(_teamMembership, _enemyTarget);
             FireOnTarget(Occupant, WindowEye(window), aim);
         }
     }

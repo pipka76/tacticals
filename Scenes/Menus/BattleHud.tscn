@@ -22,6 +22,7 @@
 [ext_resource type="Texture2D" path="res://Assets/UI/Commands/Smoke.svg" id="17_smoke"]
 [ext_resource type="Texture2D" path="res://Assets/UI/Minimap/Waypoint.svg" id="7_waypoint"]
 [ext_resource type="Script" path="res://Code/UI/NotificationFeed.cs" id="18_feed"]
+[ext_resource type="Script" path="res://Code/UI/UnitStrip.cs" id="19_units"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
 content_margin_left = 3.0
@@ -144,6 +145,21 @@ layout_mode = 2
 mouse_filter = 0
 IconSize = 0.03
 InteractiveIcons = true
+
+[node name="Units" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -124.0
+offset_bottom = -84.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 3
+alignment = 1
+script = ExtResource("19_units")
 
 [node name="CommandPalette" type="PanelContainer" parent="."]
 visible = false

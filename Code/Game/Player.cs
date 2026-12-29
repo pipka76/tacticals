@@ -548,6 +548,7 @@ public partial class Player : Node3D
 
 		// Plain clicks and drag boxes; looks at press and release itself, so it runs every frame.
 		UpdateSelection();
+		SelectRequested();
 
 		if (_inputs.IsPatrolArmyReleased)
         {
@@ -776,7 +777,29 @@ public partial class Player : Node3D
 		var icon = view.IconAt(view.ScreenToLocal(screen));
 		if (icon != null)
 			AddSelectable(icon, units);
+		SelectUnits(units, additive);
+	}
 
+	/// <summary>
+	/// A unit's icon clicked on the UnitStrip. A route being laid down belongs to the units selected
+	/// now: the palette's is sent to them first, and while Space / P is held the click does nothing.
+	/// </summary>
+	private void SelectRequested()
+	{
+		var unit = _inputs.SelectRequest;
+		_inputs.SelectRequest = null;
+		if (unit == null || _placement != null || !IsInstanceValid(unit) || !unit.IsMemberOf(_myTeam)
+			|| unit.IsInState(TeamEntityStates.TERMINATED))
+			return;
+
+		Disarm();
+		if (_moveWaypoints.Count == 0 && _patrolWaypoints.Count == 0)
+			SelectUnits(new List<TeamEntity> { unit }, Input.IsKeyPressed(Key.Shift));
+	}
+
+	/// <summary>Selects these alone; additive adds them, or takes them back out if they are all selected already.</summary>
+	private void SelectUnits(List<TeamEntity> units, bool additive)
+	{
 		if (additive)
 		{
 			bool allSelected = units.All(u => u.IsSelected);

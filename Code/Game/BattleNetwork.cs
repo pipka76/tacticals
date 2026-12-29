@@ -28,7 +28,12 @@ using tacticals_api_server.Domain;
 public partial class BattleNetwork : Node
 {
 	private const string MAP_SCENE = "res://Scenes/Maps/Plains.tscn";
+	/// <summary>Blocks along each side of a battle's map, unless the server is started with --map-size=N.</summary>
 	private const int MAP_SIZE = 100;
+	private const string MAP_SIZE_ARG = "--map-size=";
+	/// <summary>Smaller than this the bases (MapConstants.SPAWN_INSET_BLOCKS in from the edges) get too close together.</summary>
+	private const int MIN_MAP_SIZE = 40;
+	private const int MAX_MAP_SIZE = 100;
 	private const string BOTS_ARG = "--bots=";
 	/// <summary>Started by hand: the battle waits for someone to watch it (Spectating).</summary>
 	private const string WAIT_SPECTATOR_ARG = "--wait-spectator";
@@ -125,9 +130,10 @@ public partial class BattleNetwork : Node
 	/// <summary>Dedicated server only (Main3d, before the ENet server starts).</summary>
 	public void StartHosting()
 	{
-		_hostMap = new MapGenerator(MAP_SIZE, MAP_SIZE).GenerateMap(new FlowFieldManager());
+		int size = HostMapSize();
+		_hostMap = new MapGenerator(size, size).GenerateMap(new FlowFieldManager());
 		_packedMap = MapGenerator.Pack(_hostMap);
-		GD.Print($"BattleNetwork: map generated ({_packedMap.Length / 1024} KiB packed)");
+		GD.Print($"BattleNetwork: map generated ({size}x{size} blocks, {_packedMap.Length / 1024} KiB packed)");
 
 		// Deferred: we are inside Main3d._Ready. Still runs before Main3d's deferred StartServer,
 		// so the level is up before the first player can connect.
@@ -137,6 +143,14 @@ public partial class BattleNetwork : Node
 		Multiplayer.PeerDisconnected += OnPeerDisconnected;
 		AddLocalBots();
 		LoadExpectedPlayers();
+	}
+
+	private static int HostMapSize()
+	{
+		var arg = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(MAP_SIZE_ARG));
+		return int.TryParse(arg?.Substring(MAP_SIZE_ARG.Length), out int size)
+			? Math.Clamp(size, MIN_MAP_SIZE, MAX_MAP_SIZE)
+			: MAP_SIZE;
 	}
 
 	/// <summary>A server started by hand gets its bots from --bots=N; two or more play without waiting for anyone.</summary>

@@ -395,6 +395,10 @@ public partial class Soldier : MovableTeamEntity
 
     private void HandleAttack(double delta)
 	{
+		// Eyes on the enemy from the start, not only when he fires: Spotting and the fog of war go by where he looks.
+		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && !_enemyTarget.IsInState(TeamEntityStates.TERMINATED))
+			RotateTowards(new Vector3(_enemyTarget.GlobalPosition.X, 0, _enemyTarget.GlobalPosition.Z));
+
 		// Fire in ~5s intervals as long as target remains in range + visible.
 		_attackT -= delta;
 		if (_attackT > 0.0)
@@ -434,6 +438,7 @@ public partial class Soldier : MovableTeamEntity
 		// Visibility/LoS check
 		if (HasLineOfSight(space, myEye, _enemyTarget, enemyAim))
 		{
+			Spotting.Current?.ShowTarget(_teamMembership, _enemyTarget);
 			FireOnTarget(_enemyTarget, enemyAim);
 			return;
 		}
@@ -442,6 +447,11 @@ public partial class Soldier : MovableTeamEntity
 		_enemyTarget = null;
 		TransitionToNextState();
 	}
+
+	public override bool IsEngaging(TeamEntity enemy) =>
+		IsInState(TeamEntityStates.ATTACK) && _enemyTarget == enemy
+		&& Sight.IsInRange(enemy, GlobalPosition, AWARE_RADIUS)
+		&& HasLineOfSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f, enemy, AimPointOf(enemy));
 
 	/// <summary>The weapon his next attack uses. A grenade goes first, once; after it he is back on the handgun.</summary>
 	public SoldierWeapon Weapon => NetBinoculars ? SoldierWeapon.BINOCULARS

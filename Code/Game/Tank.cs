@@ -450,9 +450,14 @@ public partial class Tank : MovableTeamEntity, IPassengers
         if (Mathf.Abs(diff) > step + Mathf.DegToRad(AIM_TOLERANCE) || _attackT > 0.0)
             return;
 
+        Spotting.Current?.ShowTarget(_teamMembership, _enemyTarget);
         FireShell(target);
         _attackT = RELOAD_TIME;
     }
+
+    public override bool IsEngaging(TeamEntity enemy) =>
+        IsInState(TeamEntityStates.ATTACK) && _enemyTarget == enemy && InRange(enemy.GlobalPosition)
+        && HasLineOfSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f, enemy, enemy.GlobalPosition + Vector3.Up * 1.2f);
 
     /// <summary>
     /// Swings the hull towards <paramref name="target"/> at TURRET_SPEED, laid on the slope. Returns

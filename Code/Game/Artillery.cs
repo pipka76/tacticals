@@ -64,35 +64,13 @@ public partial class Artillery : MovableTeamEntity, IPassengers
     /// <summary>The crew works the gun out in the open.</summary>
     bool IPassengers.HidesPassengers => false;
 
-    private bool _netFullCrew;
-    private bool _netManned;
-
-    /// <summary>
-    /// Whether the gun has its full crew, so it can move. Synced like <see cref="NetManned"/>.
-    /// </summary>
-    [Export]
-    public bool NetFullCrew
-    {
-        get => IsSimulated ? _passengers.Count >= CREW_SIZE : _netFullCrew;
-        set => _netFullCrew = value;
-    }
+    public override int CrewSize => CREW_SIZE;
 
     /// <summary>Enough men on it to move it, on any peer.</summary>
-    public bool IsFullyCrewed => NetFullCrew;
-
-    /// <summary>
-    /// Whether the gun has men enough to fire (FIRE_CREW), synced by the ServerSynchronizer: the crew count lives on
-    /// the simulating peer only, so a network client reads it from here.
-    /// </summary>
-    [Export]
-    public bool NetManned
-    {
-        get => IsSimulated ? _passengers.Count >= FIRE_CREW : _netManned;
-        set => _netManned = value;
-    }
+    public bool IsFullyCrewed => NetAboard >= CREW_SIZE;
 
     /// <summary>Enough men on it to fire it, on any peer.</summary>
-    public bool IsManned => NetManned;
+    public bool IsManned => NetAboard >= FIRE_CREW;
 
     /// <summary>
     /// Moves only with the full crew. Fire is not offered here: it is a team-wide order that the

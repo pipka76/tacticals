@@ -414,6 +414,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             return;
         }
 
+        Spotting.Current?.ShowTarget(_teamMembership, post.Target);
         FireOnTarget(post.Man, EyeOf(post), post.Target.RifleAimPoint);
     }
 

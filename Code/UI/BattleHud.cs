@@ -19,6 +19,7 @@ using tacticals.Code.Game;
 /// every command in its fixed slot with its number key, the armed one lit, those not every
 /// selected unit can take faded out, those without behaviour yet greyed. Player says what to show (SetCommands); a click on an icon picks it like its key.
 /// Under the corner map runs the notification feed (NotificationFeed): enemies newly spotted, enemies killed and our vehicles lost.
+/// Over the palette runs the row of our idle soldiers and vehicles (UnitStrip), while no big map is open.
 /// Over the battlefield it floats the same icons over our units, and what a crate holds over each one
 /// we can see (OverheadIcons). The player's waypoints stand on it and on the maps (WaypointMarkers).
 /// Layout, icon template and icon textures live in BattleHud.tscn / MinimapView.tscn.
@@ -73,6 +74,7 @@ public partial class BattleHud : Control
 	private Control _cornerFrame;
 	private MinimapView _cornerMap;
 	private NotificationFeed _feed;
+	private UnitStrip _units;
 	/// <summary>Enemies already announced as spotted, by mark id, for as long as they have a mark.</summary>
 	private readonly HashSet<string> _announced = new();
 	private readonly HashSet<string> _marked = new();
@@ -118,12 +120,15 @@ public partial class BattleHud : Control
 	private Label _smokeWait;
 	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed, _slotArmedRed;
 
-	/// <summary>The mouse is over the command palette or a notification: a click there is not a battlefield click.</summary>
-	public bool IsPointerOverControls => IsPointerOverFeed || (Visible && _palette.Visible
+	/// <summary>The mouse is over the command palette, a unit's icon or a notification: a click there is not a battlefield click.</summary>
+	public bool IsPointerOverControls => IsPointerOverFeed || IsPointerOverUnits || (Visible && _palette.Visible
 		&& _palette.GetGlobalRect().HasPoint(GetViewport().GetMousePosition()));
 
 	/// <summary>The mouse is over a notification under the corner map.</summary>
 	public bool IsPointerOverFeed => _feed.IsPointerOver;
+
+	/// <summary>The mouse is over an icon of the unit strip.</summary>
+	public bool IsPointerOverUnits => _units.IsPointerOver;
 
 	/// <summary>The big map is open: the mouse belongs to it, not to the battlefield.</summary>
 	public bool IsMapOpen => Visible && _bigMap.Visible;
@@ -138,6 +143,7 @@ public partial class BattleHud : Control
 		_cornerFrame = GetNode<Control>("MinimapArea/MinimapFrame");
 		_cornerMap = GetNode<MinimapView>("MinimapArea/MinimapFrame/Margin/Minimap");
 		_feed = GetNode<NotificationFeed>("Notifications");
+		_units = GetNode<UnitStrip>("Units");
 		_cornerFrame.ItemRectChanged += PlaceFeed;
 		_bigMap = GetNode<Control>("BigMap");
 		_bigMapView = GetNode<MinimapView>("BigMap/BigMapArea/BigMapFrame/Margin/Map");
@@ -276,7 +282,7 @@ public partial class BattleHud : Control
 		return button;
 	}
 
-	private static StyleBoxFlat SlotStyle(Color background)
+	internal static StyleBoxFlat SlotStyle(Color background)
 	{
 		var style = new StyleBoxFlat { BgColor = background };
 		style.SetCornerRadiusAll(3);
@@ -399,6 +405,7 @@ public partial class BattleHud : Control
 		_bigMap.Visible = open;
 		_cornerFrame.Visible = !open;
 		_feed.Visible = !open;
+		_units.Visible = !open;
 	}
 
 	public void Close()
@@ -411,6 +418,7 @@ public partial class BattleHud : Control
 		_waypoints.Clear();
 		_markers.Clear();
 		_feed.Clear();
+		_units.Clear();
 		_overhead.Clear();
 		_cornerMap.Clear();
 		_bigMapView.Clear();
@@ -426,6 +434,9 @@ public partial class BattleHud : Control
 		AnnounceEnemies();
 		AnnounceLosses();
 		UpdateOverheadIcons();
+		// Someone watching only has nothing to select.
+		if (_team.HasValue && Main3d.Current.Map is { } level && !Spectating.IsSpectating)
+			_units.Update(this, _team.Value, level);
 		_markers.Update(_waypoints, WaypointIcon, WaypointColor(false), WaypointColor(true));
 		var worldSize = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		var view = _bigMap.Visible ? _bigMapView : _cornerMap;
@@ -675,7 +686,7 @@ public partial class BattleHud : Control
 	/// <summary>The small extra icon beside a unit's own: a parachute while a soldier comes down under one.</summary>
 	private Texture2D BadgeFor(TeamEntity entity) => entity is Soldier { IsAirborne: true } ? ParachuteIcon : null;
 
-	private Texture2D IconFor(Spotting.MarkKind kind) => kind switch
+	internal Texture2D IconFor(Spotting.MarkKind kind) => kind switch
 	{
 		Spotting.MarkKind.Soldier => SoldierIcon,
 		Spotting.MarkKind.Tank => TankIcon,

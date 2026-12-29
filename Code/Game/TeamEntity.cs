@@ -158,6 +158,22 @@ public partial class TeamEntity : CharacterBody3D
         }
     }
 
+    private int _netAboard;
+
+    /// <summary>
+    /// How many men are aboard, on any peer: they are counted on the simulating one only, so the
+    /// vehicles' ServerSynchronizer sends it to the clients.
+    /// </summary>
+    [Export]
+    public int NetAboard
+    {
+        get => IsSimulated ? _passengers.Count : _netAboard;
+        set => _netAboard = value;
+    }
+
+    /// <summary>How many it has room for.</summary>
+    public int Seats => _maxPassengersCapacity;
+
     /// <summary>Seats taken: the passengers, and in a heli the crates it carries too.</summary>
     protected virtual int OccupiedSeats => _passengers.Count;
 
@@ -209,6 +225,13 @@ public partial class TeamEntity : CharacterBody3D
 
     /// <summary>Where a rifleman aims at it, and checks his line of sight to: about its middle.</summary>
     public virtual Vector3 RifleAimPoint => GlobalPosition + Vector3.Up * 1.2f;
+
+    /// <summary>
+    /// Whether this unit is fighting <paramref name="enemy"/> and has it in the very line of sight it fires
+    /// along. Spotting counts that as seen whatever the view cones say, so nobody is shot at from
+    /// out of the fog of war. Simulating peer only.
+    /// </summary>
+    public virtual bool IsEngaging(TeamEntity enemy) => false;
 
     /// <summary>Lets out everyone beyond the first <see cref="CrewSize"/> passengers; the vehicle keeps its team.</summary>
     protected IReadOnlyList<TeamEntity> ExitPassengersButCrew()

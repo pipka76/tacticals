@@ -10,7 +10,7 @@ using tacticals.Code.Game;
 ///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
 ///   further, inside his binoculars' cone.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
-///   in place of the soldier manning it. A tank or gun that fires is heard far off (OnShot) and
+///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank or gun that fires is heard far off (OnShot) and
 ///   Spotted for HeardSeconds, seen or not.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
@@ -188,6 +188,28 @@ public partial class Spotting : Node
 	/// <summary>Server / offline: whether <paramref name="team"/>'s players have this on their battlefield (the fog of war).</summary>
 	public bool IsShown(TeamMembership team, TeamEntity entity) =>
 		_knowledge.TryGetValue(team, out var known) && known.Shown.ContainsKey(entity.GetInstanceId());
+
+	/// <summary>
+	/// Server / offline: a unit of <paramref name="team"/> fires at <paramref name="enemy"/>, which it has in
+	/// sight: its players get to see the enemy at once, not with the next tick, so no shot goes at something the
+	/// fog of war still hides (someone stepping out of cover just then). It lingers for ShownLinger as usual.
+	/// </summary>
+	public void ShowTarget(TeamMembership team, TeamEntity enemy)
+	{
+		if (!Multiplayer.IsServer())
+			return;
+		if (!KnowledgeOf(team).Shown.TryAdd(enemy.GetInstanceId(), 0f))
+			return;
+
+		if (Multiplayer.MultiplayerPeer is ENetMultiplayerPeer && BattleNetwork.Current != null)
+		{
+			foreach (var (peer, seenAs) in BattleNetwork.Current.ReadyViewers())
+				if (seenAs == team)
+					BattleNetwork.Current.ShowUnits(peer, new[] { enemy }, _ => true);
+		}
+		else if (FogOfWar.Current?.Team == team)
+			enemy.SetFogged(false);
+	}
 
 	/// <summary>Forgets everything, when the level goes away.</summary>
 	public void Clear()
@@ -627,6 +649,10 @@ public partial class Spotting : Node
 		var aim = target + Vector3.Up * AimHeight;
 		foreach (var spotter in spotters)
 		{
+			// Whoever fights it sees it, by the sight line he fires along.
+			if (spotter.IsEngaging(enemy))
+				return true;
+
 			var from = spotter.GlobalPosition;
 			if (!Covers(spotter, target))
 				continue;

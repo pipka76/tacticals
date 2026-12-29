@@ -96,6 +96,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	public int PaletteSlotPressed = -1;
 	/// <summary>World XZ the camera should look at (a clicked notification), or null. Player reads and resets it.</summary>
 	public Vector2? LookAtRequest;
+	/// <summary>A unit of ours to select (its icon on the UnitStrip was clicked), or null. Player reads and resets it.</summary>
+	public TeamEntity SelectRequest;
     public float CameraFov = 50f;
 	/// <summary>Camera pitch in radians, despite the name - see AdjustFov.</summary>
 	public float CameraDegX = Mathf.DegToRad(MIN_CAMERA_DEG);
@@ -260,7 +262,9 @@ public partial class PlayerInput : MultiplayerSynchronizer
                 PaletteSlotPressed = i;
         }
 
-        if (Input.IsActionJustPressed("context_menu") || Input.IsActionJustPressed("ui_cancel"))
+        // A right click on a unit's icon moves the camera, it cancels nothing.
+        if ((Input.IsActionJustPressed("context_menu") && BattleHud.Current?.IsPointerOverUnits != true)
+            || Input.IsActionJustPressed("ui_cancel"))
             _IsCancelPressed = true;
 
         if (Input.IsActionJustReleased("patrol_army"))

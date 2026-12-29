@@ -360,6 +360,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         if (Mathf.RadToDeg(BarrelDirection.AngleTo(wanted)) > FIRE_ALIGN)
             return;
 
+        Spotting.Current?.ShowTarget(_teamMembership, _target);
         _roundsLeft = BURST_ROUNDS;
         _roundT = 0.0;
     }
