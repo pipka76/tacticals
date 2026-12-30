@@ -371,6 +371,7 @@ public partial class BotClient : Node
 					Position = position,
 					InSight = mark.State == Spotting.MarkState.Spotted,
 					Age = mark.Age,
+					IsFlying = mark.IsFlying,
 				});
 		}
 

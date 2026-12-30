@@ -471,6 +471,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         var dir = Projectile.Scatter(target - muzzle, Soldier.SHOT_SPREAD);
 
         Main3d.Current.Audio.Play3D("handgun_shot", muzzle);
+        Spotting.Current?.OnShot(shooter, Soldier.SHOT_HEARD_RANGE);
         Main3d.Current.Projectiles.Spawn(new Projectile()
         {
             Shooter = shooter,

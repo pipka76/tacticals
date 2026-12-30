@@ -742,7 +742,7 @@ public partial class Tank : MovableTeamEntity, IPassengers
 
 	    // Spotted by a teammate but not in our own sight (a hill or a house between): the crew
 	    // turns that way when idle - they can't know it is hidden - but there is nothing to shoot.
-	    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, e => e.IsFlying ? 0f : MAX_RANGE);
+	    _alertTarget = Spotting.Current?.NearestSpotted(_teamMembership, GlobalPosition, e => e.IsFlying ? 0f : MAX_RANGE + Spotting.AlertMargin);
 	    return false;
     }
 

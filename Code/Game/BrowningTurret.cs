@@ -93,6 +93,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     /// <summary>A teammate's spotted enemy the gun swings towards while it has no target of its own.</summary>
 
     private TeamEntity _alertTarget;
+    /// <summary>
+    /// Where that enemy is, or was when last spotted: the gun finishes its swing there even if it is
+    /// out of sight again by then - a gun heard firing is spotted only for a moment.
+    /// </summary>
+    private Vector3? _alertSpot;
     /// <summary>The barrel's elevation, radians, nose up positive. The Elevation node shows it.</summary>
     private float _pitch;
     /// <summary>Tilts the barrel, belt and muzzle up and down; under the Gun so it goes round with it.</summary>
@@ -326,8 +331,10 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             // Nothing in its own sight: a teammate's spotted enemy in reach still swings the gun
             // round - the gunner can't know it is hidden from him - though he only fires at a target.
             _alertTarget = _target == null && !HoldFire
-                ? Spotting.Current?.NearestSpotted(_teamMembership, Muzzle, e => IsAircraft(e) ? AIR_RANGE : RANGE)
+                ? Spotting.Current?.NearestSpotted(_teamMembership, Muzzle, e => (IsAircraft(e) ? AIR_RANGE : RANGE) + Spotting.AlertMargin)
                 : null;
+            if (_target != null || HoldFire)
+                _alertSpot = null;
         }
 
         Vector3? lead = null;
@@ -337,8 +344,14 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             lead = LeadPoint(_target);
             TraverseTowards(lead.Value, delta);
         }
-        else if (_alertTarget != null && GodotObject.IsInstanceValid(_alertTarget))
-            TraverseTowards(_alertTarget.GlobalPosition + Vector3.Up * 1.2f, delta);
+        else
+        {
+            bool spotted = _alertTarget != null && GodotObject.IsInstanceValid(_alertTarget);
+            if (spotted)
+                _alertSpot = _alertTarget.GlobalPosition + Vector3.Up * 1.2f;
+            if (_alertSpot is Vector3 spot && TraverseTowards(spot, delta) && !spotted)
+                _alertSpot = null;
+        }
 
         // A burst always runs out, target or not - it is only the aim that follows the target.
         if (_roundsLeft > 0)
@@ -370,6 +383,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     {
         _target = null;
         _alertTarget = null;
+        _alertSpot = null;
         _roundsLeft = 0;
     }
 
@@ -478,11 +492,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         return Mathf.Wrap(wanted - (_gun?.Rotation.Y ?? 0f), -Mathf.Pi, Mathf.Pi);
     }
 
-    /// <summary>Turns the gun round and tilts the barrel towards <paramref name="worldPos"/>, both at TURN_SPEED.</summary>
-    private void TraverseTowards(Vector3 worldPos, double delta)
+    /// <summary>Turns the gun round and tilts the barrel towards <paramref name="worldPos"/>, both at TURN_SPEED. True once it points there.</summary>
+    private bool TraverseTowards(Vector3 worldPos, double delta)
     {
         if (_gun == null)
-            return;
+            return true;
 
         float step = Mathf.DegToRad(TURN_SPEED) * (float)delta;
         float off = YawOffTo(worldPos);
@@ -491,9 +505,11 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         var to = worldPos - Muzzle;
         float wantedPitch = Mathf.Clamp(Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length()),
             Mathf.DegToRad(MIN_PITCH), Mathf.DegToRad(MAX_PITCH));
-        _pitch += Mathf.Clamp(wantedPitch - _pitch, -step, step);
+        float tilt = wantedPitch - _pitch;
+        _pitch += Mathf.Clamp(tilt, -step, step);
         if (_elevation != null)
             _elevation.Rotation = new Vector3(_pitch, 0f, 0f);
+        return Mathf.Abs(off) <= step && Mathf.Abs(tilt) <= step;
     }
 
     /// <summary>Where the barrel points: round with the gun, up or down with its elevation.</summary>

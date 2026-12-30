@@ -10,7 +10,7 @@ using tacticals.Code.Game;
 ///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
 ///   further, inside his binoculars' cone.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
-///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank or gun that fires is heard far off (OnShot) and
+///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank, gun or rifle that fires is heard (OnShot) and
 ///   Spotted for HeardSeconds, seen or not.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
@@ -35,6 +35,8 @@ public partial class Spotting : Node
 	public const float DeadSeconds = 6f;
 	/// <summary>How long a shot heard keeps whoever fired it Spotted; after that the mark is Lost as usual.</summary>
 	public const float HeardSeconds = 1f;
+	/// <summary>How far beyond its own reach a unit is still alerted by a spotted enemy: it turns towards it, ready for when it comes near.</summary>
+	public const float AlertMargin = 20f;
 	private const float TickSeconds = 0.25f;
 	private const float EyeHeight = 1.5f;
 	private const float AimHeight = 1.2f;
@@ -60,6 +62,8 @@ public partial class Spotting : Node
 		public MarkState State;
 		/// <summary>Seconds since the mark entered its state.</summary>
 		public float Age;
+		/// <summary>In the air when last seen. Server / offline only: clients aren't sent it.</summary>
+		public bool IsFlying;
 	}
 
 	private class TeamKnowledge
@@ -545,7 +549,8 @@ public partial class Spotting : Node
 			// Revived / reused node: judge its next death afresh.
 			known.HandledDead.Remove(id);
 
-			if (enemy.IsVisibleInTree() && (known.Heard.ContainsKey(id) || IsSeenBy(spotters, posts, enemy)))
+			// Heard counts for one hidden inside something too: the man firing from a tower.
+			if (known.Heard.ContainsKey(id) || (enemy.IsVisibleInTree() && IsSeenBy(spotters, posts, enemy)))
 			{
 				known.Marks[id] = new EnemyMark
 				{
@@ -554,6 +559,7 @@ public partial class Spotting : Node
 					Position = position,
 					State = MarkState.Spotted,
 					Age = hasMark && mark.State == MarkState.Spotted ? mark.Age : 0f,
+					IsFlying = enemy.IsFlying,
 				};
 			}
 			else if (hasMark && mark.State == MarkState.Spotted)

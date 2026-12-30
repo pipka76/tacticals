@@ -24,8 +24,11 @@ public partial class Soldier : MovableTeamEntity
 	/// Alert radius: an enemy someone of his team is spotting right now (a live Spotted mark, not a Lost one) this close makes him turn
 	/// to face it (idle: he turns; on patrol: he walks on, looking that way), so his own SOLDIER_FOV cone gets to check whether he can shoot it.
 	/// </summary>
-	private const float ALERT_RADIUS = 70f;
+	private const float ALERT_RADIUS = AWARE_RADIUS + Spotting.AlertMargin;
 	private Vector2? _alertAt;
+	/// <summary>How long he keeps looking where that enemy was once nobody spots it any more, seconds (a shot heard is spotted only for a moment).</summary>
+	private const float ALERT_HOLD = 2f;
+	private double _alertHoldT;
 	private double _alertT;
 	private ulong _alertFrame;
 	private const float AWARE_CHECK_INTERVAL = 0.2f;
@@ -40,6 +43,8 @@ public partial class Soldier : MovableTeamEntity
 	/// </summary>
 	public const float SHOT_SPREAD = 1.5f;
 	public const float BULLET_SPEED = 300f;
+	/// <summary>How far away a rifle shot is heard, which gives him away (Spotting.OnShot) - from a tower or a trench too.</summary>
+	public const float SHOT_HEARD_RANGE = 70f;
 	private const float GRENADE_SPEED = 22f;
 	/// <summary>Seconds in the air before a grenade goes off if it has not hit anything.</summary>
 	private const float GRENADE_FUSE = 4f;
@@ -498,6 +503,7 @@ public partial class Soldier : MovableTeamEntity
 		}
 
 		Main3d.Current.Audio.Play3D("rifle_shot", GlobalPosition);
+		Spotting.Current?.OnShot(this, SHOT_HEARD_RANGE);
 		var weapPos = GlobalPosition + Vector3.Up * 1.3f;
 		var fireDirection = Projectile.Scatter(target - weapPos, SHOT_SPREAD) * BULLET_SPEED;
 		Main3d.Current.Projectiles.Spawn(new Projectile()
@@ -906,8 +912,9 @@ public partial class Soldier : MovableTeamEntity
 
 	/// <summary>
 	/// Keeps _alertAt on an enemy that is being spotted right now: re-read from Spotting every
-	/// AWARE_CHECK_INTERVAL (and at once when he comes back to idle/patrol from anything else), so
-	/// as soon as nobody of his team sees it any more he stops looking that way - he can't just know.
+	/// AWARE_CHECK_INTERVAL (and at once when he comes back to idle/patrol from anything else). Once
+	/// nobody of his team spots it any more he looks at where it last was for ALERT_HOLD, no longer
+	/// following it - he can't just know.
 	/// </summary>
 	private void UpdateAlert(double delta)
 	{
@@ -925,7 +932,16 @@ public partial class Soldier : MovableTeamEntity
 		if (_alertT > 0.0 && !resumed)
 			return;
 		_alertT = AWARE_CHECK_INTERVAL;
-		_alertAt = FindSpottedEnemyNear();
+		if (FindSpottedEnemyNear() is Vector2 spotted)
+		{
+			_alertAt = spotted;
+			_alertHoldT = ALERT_HOLD;
+			return;
+		}
+
+		_alertHoldT -= AWARE_CHECK_INTERVAL;
+		if (resumed || _alertHoldT <= 0.0)
+			_alertAt = null;
 	}
 
 	/// <summary>
