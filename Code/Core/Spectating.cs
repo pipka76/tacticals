@@ -149,19 +149,19 @@ public partial class Spectating : Node
 	/// <summary>Server: a bot's order that was carried out, for those who look through its team's eyes.</summary>
 	public void ShowOrder(TeamMembership team, BotOrder order)
 	{
-		if (_viewers.Count == 0 || Main3d.Current.Map is not Node level)
+		if (_viewers.Count == 0 || Main3d.Current.Map == null)
 			return;
 
-		var units = order.Units.Select(id => level.GetNodeOrNull<TeamEntity>($"Entities/{id}")).Where(u => u != null).ToList();
+		var units = order.Units.Select(BattleCommands.FindForBot).Where(u => u != null).ToList();
 		// The whole team's order: it names no units.
 		bool fire = order.Kind == BotOrderKind.Fire;
 		if (units.Count == 0 && !fire)
 			return;
 
 		Vector2 spot;
-		if (order.Kind is BotOrderKind.Board or BotOrderKind.Arm)
+		if (order.Kind is BotOrderKind.Board or BotOrderKind.Arm || order.Points.Count == 0)
 		{
-			if (level.GetNodeOrNull<TeamEntity>($"Entities/{order.Target}") is not { } target)
+			if (BattleCommands.FindForBot(order.Target) is not { } target)
 				return;
 			spot = new Vector2(target.GlobalPosition.X, target.GlobalPosition.Z);
 		}
@@ -172,7 +172,7 @@ public partial class Spectating : Node
 			spot = new Vector2(point.X, point.Y);
 		}
 
-		var who = fire ? "Artillery" : string.Join(", ", units.GroupBy(u => Spotting.KindOf(u)?.ToString() ?? "Unit")
+		var who = fire ? "Artillery" : string.Join(", ", units.GroupBy(u => u is BrowningTurret ? "Turret" : Spotting.KindOf(u)?.ToString() ?? "Unit")
 			.Select(g => g.Count() == 1 ? g.Key : $"{g.Count()} × {g.Key.ToLower()}"));
 		var names = units.Select(u => u.Name.ToString()).ToArray();
 		foreach (var (peer, seenAs) in Ready())

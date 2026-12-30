@@ -109,6 +109,8 @@ public partial class BattleHud : Control
 	private readonly Dictionary<ulong, ulong> _deaths = new();
 	private readonly HashSet<ulong> _seenDead = new();
 	private readonly List<MinimapView.MapIcon> _icons = new();
+	/// <summary>The structures our soldiers man this frame, each drawn with its own icon in place of theirs.</summary>
+	private readonly List<TeamEntity> _posts = new();
 	private Control _palette;
 	private HBoxContainer _paletteSlots;
 	/// <summary>What the palette shows now, so it is rebuilt only when that changes.</summary>
@@ -430,6 +432,7 @@ public partial class BattleHud : Control
 		if (!Visible)
 			return;
 
+		CollectPosts();
 		CollectIcons();
 		AnnounceEnemies();
 		AnnounceLosses();
@@ -451,6 +454,16 @@ public partial class BattleHud : Control
 	/// <summary>The icon of the villagers' camp at <paramref name="camp"/>, for any MinimapView.</summary>
 	public MinimapView.MapIcon CampMark(Vector2 camp) =>
 		new() { Texture = CampIcon, World = camp, Color = CampColor, Alpha = 1f };
+
+	private void CollectPosts()
+	{
+		_posts.Clear();
+		if (!_team.HasValue)
+			return;
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+			if (node is TeamEntity post && post.IsMemberOf(_team.Value) && !post.IsInState(TeamEntityStates.TERMINATED))
+				_posts.Add(post);
+	}
 
 	/// <summary>Everything the maps show this frame: enemy marks first, so our own units end up on top.</summary>
 	private void CollectIcons()
@@ -541,8 +554,8 @@ public partial class BattleHud : Control
 			}
 			else
 			{
-				// Passengers hidden inside a vehicle or structure aren't drawn.
-				if (!entity.IsVisibleInTree())
+				// Whoever is in a vehicle or structure isn't drawn, hidden inside or not: its own icon stands for him.
+				if (!entity.IsVisibleInTree() || entity.IsInState(TeamEntityStates.BOARDED))
 					continue;
 				var kind = Spotting.KindOf(entity);
 				if (!kind.HasValue)
@@ -555,6 +568,16 @@ public partial class BattleHud : Control
 			}
 			_icons.Add(icon);
 		}
+
+		foreach (var post in _posts)
+			_icons.Add(new MinimapView.MapIcon
+			{
+				Texture = PostIcon(post),
+				World = new Vector2(post.GlobalPosition.X, post.GlobalPosition.Z),
+				Color = IsPostSelected(post) ? SelectedColor : FriendlyColor,
+				Alpha = 1f,
+				Entity = post,
+			});
 
 		// Forget the dead that are gone from the level.
 		if (_deaths.Count > _seenDead.Count)
@@ -659,7 +682,7 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// Our units with their kind's icon (and badge), and every crate the fog of war lets us see with what
+	/// Our units with their kind's icon (and badge) but those aboard something, the structures they man, and every crate the fog of war lets us see with what
 	/// it holds: in the colour of who pulls it or whose heli dropped it (with the parachute badge while
 	/// it comes down), CrateColor while it just lies there.
 	/// </summary>
@@ -668,9 +691,11 @@ public partial class BattleHud : Control
 		foreach (var entity in map.GetEntities(team))
 		{
 			var kind = Spotting.KindOf(entity);
-			if (kind.HasValue)
+			if (kind.HasValue && !entity.IsInState(TeamEntityStates.BOARDED))
 				yield return (entity, IconFor(kind.Value), BadgeFor(entity), null);
 		}
+		foreach (var post in _posts)
+			yield return (post, PostIcon(post), null, IsPostSelected(post) ? SelectedColor : FriendlyColor);
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
 		{
 			// Online one out of sight isn't here at all; offline it is only fogged.
@@ -686,11 +711,32 @@ public partial class BattleHud : Control
 	/// <summary>The small extra icon beside a unit's own: a parachute while a soldier comes down under one.</summary>
 	private Texture2D BadgeFor(TeamEntity entity) => entity is Soldier { IsAirborne: true } ? ParachuteIcon : null;
 
+	/// <summary>A structure has the icon of the crate it came in.</summary>
+	private static Texture2D PostIcon(TeamEntity post) => post switch
+	{
+		SmallTower => OverheadIcons.CrateIcon(CrateContent.SMALL_TOWER),
+		BrowningTurret => OverheadIcons.CrateIcon(CrateContent.BROWNING_TURRET),
+		Trench => OverheadIcons.CrateIcon(CrateContent.TRENCH),
+		_ => null,
+	};
+
+	/// <summary>Selected itself, or one of those manning it: they have no icon of their own to show it.</summary>
+	private static bool IsPostSelected(TeamEntity post)
+	{
+		if (post.IsSelected)
+			return true;
+		foreach (var man in post.Passengers)
+			if (IsInstanceValid(man) && man.IsSelected)
+				return true;
+		return false;
+	}
+
 	internal Texture2D IconFor(Spotting.MarkKind kind) => kind switch
 	{
 		Spotting.MarkKind.Soldier => SoldierIcon,
 		Spotting.MarkKind.Tank => TankIcon,
 		Spotting.MarkKind.Heli => HeliIcon,
+		Spotting.MarkKind.Turret => OverheadIcons.CrateIcon(CrateContent.BROWNING_TURRET),
 		_ => ArtilleryIcon,
 	};
 

@@ -180,7 +180,7 @@ public partial class SpectatorView : Control
 			BotOrderKind.Board => (hud.BoardIcon, BoardColor),
 			BotOrderKind.Exit => (hud.ExitIcon, BoardColor),
 			BotOrderKind.Fire => (hud.FireIcon, FireColor),
-			BotOrderKind.Arm => (hud.BuildIcon, BoardColor),
+			BotOrderKind.Arm or BotOrderKind.Build => (hud.BuildIcon, BoardColor),
 			_ => (hud.SpotIcon, Colors.White),
 		};
 		_feed.Push(icon, $"{who}: {kind.ToString().ToLower()}", color, spot);

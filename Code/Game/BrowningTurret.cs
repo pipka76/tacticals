@@ -63,6 +63,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     /// <summary>Wider than a rifle's - a burst walks around the target.</summary>
     private const float SHOT_SPREAD = 2f;
     private const int DAMAGE = 20;
+    /// <summary>How far away its fire is heard, which gives the gunner away (Spotting.OnShot).</summary>
+    private const float HEARD_RANGE = 150f;
     /// <summary>Same as everyone's: aim this far above a unit's feet.</summary>
     private const float AIM_HEIGHT = 1.2f;
     /// <summary>Placeholder until the gun has a sound of its own - see the library entry.</summary>
@@ -403,7 +405,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     }
 
     /// <summary>
-    /// Still worth shooting at: alive, an enemy, in range and in sight from the muzzle. Not tied
+    /// Still worth shooting at: alive, an enemy, something its rounds can hurt (not a tank, though
+    /// its commander in the hatch is a target of his own), in range and in sight from the muzzle. Not tied
     /// to the arc - once spotted, the gun turns to follow.
     /// </summary>
     private bool IsValidTarget(TeamEntity target)
@@ -414,6 +417,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             return false;
         // Already going down: not worth a round.
         if (target is Heli { IsCrashing: true })
+            return false;
+        if (!target.CanBeHurtBy(DAMAGE))
             return false;
 
         return WithinElevation(target) && InSight(target);
@@ -571,6 +576,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             Life = 1,
             Damage = DAMAGE
         });
+
+        Spotting.Current?.OnShot(gunner, HEARD_RANGE);
 
         _roundsFired++;
         Replay(_feed, FEED_ANIMATION);

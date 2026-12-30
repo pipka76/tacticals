@@ -307,7 +307,7 @@ public partial class BattleCommands : Node
 		var size = Main3d.Current.Map?.WorldSize ?? Vector2.Zero;
 		if (points.Any(p => !p.IsFinite() || p.X < 0 || p.Y < 0 || p.X >= size.X || p.Y >= size.Y))
 			return false;
-		if (order.Kind is not (BotOrderKind.Board or BotOrderKind.Arm) && points.Length == 0)
+		if (order.Kind is not (BotOrderKind.Board or BotOrderKind.Arm or BotOrderKind.Build) && points.Length == 0)
 			return false;
 
 		// Units may have died, or a vehicle emptied, while the bot was thinking: those just drop out.
@@ -337,14 +337,74 @@ public partial class BattleCommands : Node
 			case BotOrderKind.Arm:
 				DoArm(team, paths, BotPath(order.Target));
 				return true;
+			case BotOrderKind.Build:
+				return CarryOutBuild(team, paths, order.Target, points);
 			default:
 				return false;
 		}
 	}
 
-	/// <summary>A bot names units by their node name; they all stand under the level's Entities.</summary>
-	private static string BotPath(string id) =>
+	/// <summary>
+	/// A bot knows the ground only roughly, so its structure goes to the first spot near the one it
+	/// picked where it can stand, one with an open view ahead if there is any.
+	/// </summary>
+	private bool CarryOutBuild(TeamMembership team, string[] paths, string target, Vector2[] points)
+	{
+		if (FindNode<BuildSite>(SitePath(target)) is { } site)
+		{
+			DoWorkOn(team, paths, PathOf(site));
+			return true;
+		}
+		if (Find(BotPath(target)) is not Crate crate || crate.IsQueuedForDeletion() || Crate.ContentScenePath(crate.Content) == null
+			|| points.Length < 2 || points[0].IsEqualApprox(points[1]))
+			return false;
+
+		var ahead = (points[1] - points[0]).Normalized();
+		float yaw = Mathf.Atan2(-ahead.X, -ahead.Y);
+		Vector3? spot = null;
+		foreach (var slot in GameUtils.BuildRingScatterSlots(points[0], BOT_BUILD_TRIES, BOT_SPACING))
+		{
+			var at = OnGround(slot);
+			if (!CanStandAt(crate, new Transform3D(new Basis(Vector3.Up, yaw), at)))
+				continue;
+			spot ??= at;
+			if (!Sight.CanSeePoint(crate, at + Vector3.Up * BOT_VIEW_HEIGHT, OnGround(slot + ahead * BOT_BUILD_VIEW) + Vector3.Up * BOT_VIEW_HEIGHT,
+				new Godot.Collections.Array<Rid>()))
+				continue;
+			spot = at;
+			break;
+		}
+		if (spot is not { } position)
+			return false;
+		DoPlaceBuild(team, paths, PathOf(crate), position, yaw);
+		return true;
+	}
+
+	/// <summary>Spots tried for a bot's structure, BOT_SPACING apart, and how far ahead of it the view should be open.</summary>
+	private const int BOT_BUILD_TRIES = 19;
+	private const float BOT_BUILD_VIEW = 40f;
+	private const float BOT_VIEW_HEIGHT = 1.5f;
+
+	private static Vector3 OnGround(Vector2 at) => new(at.X, Main3d.Current.Map.GetTerrainHeight(at), at.Y);
+
+	/// <summary>
+	/// A bot names units by their node name; they all stand under the level's Entities. A structure
+	/// goes by the name of its site.
+	/// </summary>
+	private static string BotPath(string id)
+	{
+		var path = SitePath(id);
+		return FindNode<BuildSite>(path)?.Structure is TeamEntity structure ? PathOf(structure) : path;
+	}
+
+	private static string SitePath(string id) =>
 		string.IsNullOrEmpty(id) || !id.All(char.IsLetterOrDigit) ? string.Empty : $"Entities/{id}";
+
+	/// <summary>What a bot calls this unit or structure (BotPath the other way round).</summary>
+	public static string BotIdOf(TeamEntity entity) => (BuildSite.FindFrom(entity) ?? (Node)entity).Name;
+
+	/// <summary>The unit, crate or structure a bot means by <paramref name="id"/>, or null.</summary>
+	public static TeamEntity FindForBot(string id) => Find(BotPath(id));
 
 	#endregion
 

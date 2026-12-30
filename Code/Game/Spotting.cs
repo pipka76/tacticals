@@ -10,7 +10,7 @@ using tacticals.Code.Game;
 ///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
 ///   further, inside his binoculars' cone.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
-///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank, gun or rifle that fires is heard (OnShot) and
+///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank, gun, turret or rifle that fires is heard (OnShot) and
 ///   Spotted for HeardSeconds, seen or not.
 /// - Lost: no one sees it any more; the mark stays frozen where it was last seen, for LostSeconds.
 ///   If the enemy dies out of sight, nothing changes - the team couldn't know.
@@ -51,7 +51,8 @@ public partial class Spotting : Node
 	/// </summary>
 	public const float NearRadius = 20f;
 
-	public enum MarkKind { Soldier, Tank, Heli, Artillery }
+	/// <summary>Turret is only ever a mark's: the soldier at a turret's gun (KindOf still calls him a Soldier).</summary>
+	public enum MarkKind { Soldier, Tank, Heli, Artillery, Turret }
 	public enum MarkState { Spotted, Lost, Dead, Parked }
 
 	public struct EnemyMark
@@ -91,6 +92,8 @@ public partial class Spotting : Node
 	private readonly Dictionary<ulong, float> _shots = new();
 	// Filled anew every tick; kept so that they aren't garbage every tick.
 	private readonly List<TeamEntity> _units = new();
+	/// <summary>Everyone at a turret's gun this tick: his mark is the turret's.</summary>
+	private readonly HashSet<TeamEntity> _gunners = new();
 	private readonly HashSet<TeamEntity> _hideable = new();
 	private static readonly HashSet<ulong> Present = new();
 	private static readonly List<TeamEntity> SeenNow = new();
@@ -193,6 +196,10 @@ public partial class Spotting : Node
 	public bool IsShown(TeamMembership team, TeamEntity entity) =>
 		_knowledge.TryGetValue(team, out var known) && known.Shown.ContainsKey(entity.GetInstanceId());
 
+	/// <summary>The same for a build site: a plan shows to its own team only.</summary>
+	public bool IsShown(TeamMembership team, BuildSite site) =>
+		_knowledge.TryGetValue(team, out var known) && ShowsSite(team, known, site);
+
 	/// <summary>
 	/// Server / offline: a unit of <paramref name="team"/> fires at <paramref name="enemy"/>, which it has in
 	/// sight: its players get to see the enemy at once, not with the next tick, so no shot goes at something the
@@ -250,6 +257,12 @@ public partial class Spotting : Node
 		foreach (var entity in Main3d.Current.Map.Entities)
 			if (KindOf(entity).HasValue)
 				units.Add(entity);
+
+		_gunners.Clear();
+		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GARRISONS))
+			if (node is BrowningTurret turret)
+				foreach (var man in turret.Crew)
+					_gunners.Add(man);
 
 		var hideable = FindHideable();
 
@@ -491,7 +504,7 @@ public partial class Spotting : Node
 		return false;
 	}
 
-	private static void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units,
+	private void Update(TeamMembership team, TeamKnowledge known, List<TeamEntity> units,
 		List<TeamEntity> spotters, List<ILookout> posts)
 	{
 		// Age what we have; expired marks go.
@@ -555,7 +568,7 @@ public partial class Spotting : Node
 				known.Marks[id] = new EnemyMark
 				{
 					Id = enemy.NameText,
-					Kind = KindOf(enemy).Value,
+					Kind = _gunners.Contains(enemy) ? MarkKind.Turret : KindOf(enemy).Value,
 					Position = position,
 					State = MarkState.Spotted,
 					Age = hasMark && mark.State == MarkState.Spotted ? mark.Age : 0f,

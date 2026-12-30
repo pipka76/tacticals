@@ -337,10 +337,33 @@ public partial class BotClient : Node
 			foreach (var passenger in garrison.Passengers)
 				carriers[passenger] = garrison;
 
+		foreach (var site in GetTree().GetNodesInGroup(EntityGroup.BUILD_SITES).OfType<BuildSite>())
+		{
+			if (!site.IsCommitted || site.IsQueuedForDeletion() || site.Content != CrateContent.BROWNING_TURRET || !Spotting.Current.IsShown(team, site))
+				continue;
+			var turret = site.Structure as BrowningTurret;
+			if (turret?.IsInState(TeamEntityStates.TERMINATED) == true)
+				continue;
+			turn.Turrets.Add(new BotTurret
+			{
+				Id = site.Name,
+				Position = new BotPoint(site.GlobalPosition.X, site.GlobalPosition.Z),
+				Progress = turret?.BuildProgress ?? 0f,
+				IsManned = turret?.IsWatching == true,
+			});
+		}
+
 		foreach (var entity in entities)
 		{
 			if (entity is Crate { IsSupply: true, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
 				turn.GrenadeCrates.Add(new BotGrenadeCrate { Id = crate.Name, Position = PositionOf(crate), Charges = crate.Charges });
+			if (entity is Crate { Content: CrateContent.BROWNING_TURRET, IsStowed: false, FallingFor: null } packed && Spotting.Current.IsShown(team, packed))
+				turn.TurretCrates.Add(new BotTurretCrate
+				{
+					Id = packed.Name,
+					Position = PositionOf(packed),
+					Dragger = packed.Dragger is { } dragger && Spotting.Current.IsShown(team, dragger) ? dragger.Name : null,
+				});
 			if (Spotting.KindOf(entity) is not { } kind)
 				continue;
 			if (entity.IsMemberOf(team))
@@ -350,7 +373,7 @@ public partial class BotClient : Node
 					Kind = ToKind(kind),
 					Position = PositionOf(entity),
 					State = StateOf(entity),
-					Carrier = carriers.TryGetValue(entity, out var carrier) ? carrier.Name : null,
+					Carrier = carriers.TryGetValue(entity, out var carrier) ? BattleCommands.BotIdOf(carrier) : null,
 					Passengers = entity.Passengers.Count,
 					HasGrenade = entity is Soldier { HasGrenade: true },
 				});
@@ -372,6 +395,7 @@ public partial class BotClient : Node
 					InSight = mark.State == Spotting.MarkState.Spotted,
 					Age = mark.Age,
 					IsFlying = mark.IsFlying,
+					IsGunner = mark.Kind == Spotting.MarkKind.Turret,
 				});
 		}
 

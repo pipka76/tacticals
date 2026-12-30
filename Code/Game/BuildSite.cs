@@ -92,6 +92,9 @@ public partial class BuildSite : Node3D
         }
     }
 
+    /// <summary>What stands here, or is going to.</summary>
+    public CrateContent Content => _content;
+
     /// <summary>Whose plan it is. While it is only planned, no other team gets to see it (Spotting).</summary>
     public TeamMembership Team { get; private set; } = TeamMembership.NEUTRAL;
 
