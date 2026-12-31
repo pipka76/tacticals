@@ -660,6 +660,7 @@ public partial class Soldier : MovableTeamEntity
 	private void FireRocket(TeamEntity enemy)
 	{
 		NetRocket = false;
+		_launchedAt = Engine.GetPhysicsFrames();
 		var aim = RocketAimOf(enemy);
 		var from = MuzzleTowards(aim);
 		var meet = aim;
@@ -685,6 +686,13 @@ public partial class Soldier : MovableTeamEntity
 			ImpactSound = "artillery_shell_impact"
 		});
 	}
+
+	/// <summary>For so long after a launch a bot is told who fired it: longer than it takes to ask it again.</summary>
+	public const float LAUNCH_SECONDS = 3f;
+	private ulong? _launchedAt;
+
+	/// <summary>Server / offline only. In physics frames, which keep pace with a battle that is sped up.</summary>
+	public bool HasJustLaunched => _launchedAt is { } at && Engine.GetPhysicsFrames() - at < LAUNCH_SECONDS * Engine.PhysicsTicksPerSecond;
 
 	/// <summary>Known only where he is simulated (server / offline).</summary>
 	public bool HasGrenade => _hasGrenade;

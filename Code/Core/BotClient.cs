@@ -355,8 +355,8 @@ public partial class BotClient : Node
 
 		foreach (var entity in entities)
 		{
-			if (entity is Crate { Content: CrateContent.GRENADES, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
-				turn.GrenadeCrates.Add(new BotGrenadeCrate { Id = crate.Name, Position = PositionOf(crate), Charges = crate.Charges });
+			if (entity is Crate { Content: CrateContent.GRENADES or CrateContent.ROCKETS, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
+				(crate.Content == CrateContent.ROCKETS ? turn.RocketCrates : turn.GrenadeCrates).Add(new BotSupplyCrate { Id = crate.Name, Position = PositionOf(crate), Charges = crate.Charges });
 			if (entity is Crate { Content: CrateContent.BROWNING_TURRET, IsStowed: false, FallingFor: null } packed && Spotting.Current.IsShown(team, packed))
 				turn.TurretCrates.Add(new BotTurretCrate
 				{
@@ -376,6 +376,7 @@ public partial class BotClient : Node
 					Carrier = carriers.TryGetValue(entity, out var carrier) ? BattleCommands.BotIdOf(carrier) : null,
 					Passengers = entity.Passengers.Count,
 					HasGrenade = entity is Soldier { HasGrenade: true },
+					HasRocket = entity is Soldier { NetRocket: true },
 					IsFlying = entity is Heli { IsFlying: true },
 				});
 			else if (entity is Soldier { IsVillager: true } && Spotting.Current.IsShown(team, entity))
@@ -397,6 +398,7 @@ public partial class BotClient : Node
 					Age = mark.Age,
 					IsFlying = mark.IsFlying,
 					IsGunner = mark.Kind == Spotting.MarkKind.Turret,
+					HasRocket = IsRocketMan(team, mark),
 				});
 		}
 
@@ -413,6 +415,18 @@ public partial class BotClient : Node
 			});
 		}
 		return turn;
+	}
+
+	/// <summary>
+	/// What a player would know: the tube on the shoulder of someone in view, or a launch - seen, or
+	/// heard, which marks him for a moment.
+	/// </summary>
+	private static bool IsRocketMan(TeamMembership team, Spotting.EnemyMark mark)
+	{
+		if (mark.Kind != Spotting.MarkKind.Soldier || BattleCommands.FindForBot(mark.Id) is not Soldier man)
+			return false;
+		return mark.State == Spotting.MarkState.Spotted && man.NetRocket && !man.NetBinoculars && Spotting.Current.IsShown(team, man)
+			|| man.HasJustLaunched && (mark.State == Spotting.MarkState.Spotted || mark.Age < Soldier.LAUNCH_SECONDS);
 	}
 
 	private static BotUnitKind ToKind(Spotting.MarkKind kind) => kind switch
