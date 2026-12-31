@@ -13,7 +13,7 @@ public static class ExplosionEffect
 {
 	/// <summary>Blast radius the effect is sized for; bigger and smaller blasts scale it.</summary>
 	private const float REFERENCE_RADIUS = 7f;
-	private const float MIN_SCALE = 0.6f;
+	private const float MIN_SCALE = 0.3f;
 	private const float MAX_SCALE = 1.6f;
 	/// <summary>How long the particle nodes live; longer than the longest particle (smoke).</summary>
 	private const float EFFECT_SECONDS = 7f;
@@ -379,7 +379,7 @@ void fragment() {
 		return st.Commit();
 	}
 
-	private static CurveTexture Curve(params (float x, float y)[] points)
+	internal static CurveTexture Curve(params (float x, float y)[] points)
 	{
 		var curve = new Curve();
 		foreach (var (x, y) in points)
@@ -387,7 +387,7 @@ void fragment() {
 		return new CurveTexture { Curve = curve };
 	}
 
-	private static GradientTexture1D Ramp(params (float offset, Color color)[] stops)
+	internal static GradientTexture1D Ramp(params (float offset, Color color)[] stops)
 	{
 		var gradient = new Gradient
 		{

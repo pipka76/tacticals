@@ -37,6 +37,12 @@ properties/8/replication_mode = 2
 properties/9/path = NodePath(".:NetRecruited")
 properties/9/spawn = true
 properties/9/replication_mode = 2
+properties/10/path = NodePath(".:NetRocket")
+properties/10/spawn = true
+properties/10/replication_mode = 2
+properties/11/path = NodePath(".:NetTubePitch")
+properties/11/spawn = true
+properties/11/replication_mode = 2
 
 [sub_resource type="Animation" id="Animation_hifgf"]
 resource_name = "Aiming"

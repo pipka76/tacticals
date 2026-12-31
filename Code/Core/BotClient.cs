@@ -355,7 +355,7 @@ public partial class BotClient : Node
 
 		foreach (var entity in entities)
 		{
-			if (entity is Crate { IsSupply: true, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
+			if (entity is Crate { Content: CrateContent.GRENADES, IsStowed: false, FallingFor: null, Charges: > 0 } crate && Spotting.Current.IsShown(team, crate))
 				turn.GrenadeCrates.Add(new BotGrenadeCrate { Id = crate.Name, Position = PositionOf(crate), Charges = crate.Charges });
 			if (entity is Crate { Content: CrateContent.BROWNING_TURRET, IsStowed: false, FallingFor: null } packed && Spotting.Current.IsShown(team, packed))
 				turn.TurretCrates.Add(new BotTurretCrate
@@ -376,6 +376,7 @@ public partial class BotClient : Node
 					Carrier = carriers.TryGetValue(entity, out var carrier) ? BattleCommands.BotIdOf(carrier) : null,
 					Passengers = entity.Passengers.Count,
 					HasGrenade = entity is Soldier { HasGrenade: true },
+					IsFlying = entity is Heli { IsFlying: true },
 				});
 			else if (entity is Soldier { IsVillager: true } && Spotting.Current.IsShown(team, entity))
 				turn.Villagers.Add(new BotVillager { Id = entity.Name, Position = PositionOf(entity) });

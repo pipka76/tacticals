@@ -419,6 +419,7 @@ public partial class Player : Node3D
 		_explosionPrewarmed = true;
 		ExplosionEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
 		SmokeEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
+		RocketEffect.Prewarm(Main3d.Current.Projectiles, (Vector3)hit["position"] + forward * 25f);
 	}
 
 	public override void _Process(double delta)

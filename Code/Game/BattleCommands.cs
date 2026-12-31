@@ -337,6 +337,12 @@ public partial class BattleCommands : Node
 			case BotOrderKind.Arm:
 				DoArm(team, paths, BotPath(order.Target));
 				return true;
+			case BotOrderKind.Deploy:
+				DoDeploy(team, paths, points[0]);
+				return true;
+			case BotOrderKind.Land:
+				DoLand(team, paths, points[0]);
+				return true;
 			case BotOrderKind.Build:
 				return CarryOutBuild(team, paths, order.Target, points);
 			default:

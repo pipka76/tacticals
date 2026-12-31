@@ -275,6 +275,7 @@ public partial class Plains : Node3D, IGameMap
 			.Concat(Enumerable.Repeat(CrateContent.GRENADES, army.GrenadeCrateCount))
 			.Concat(Enumerable.Repeat(CrateContent.SANDBAGS, army.SandbagCrateCount))
 			.Concat(Enumerable.Repeat(CrateContent.TRENCH, army.TrenchCrateCount))
+			.Concat(Enumerable.Repeat(CrateContent.ROCKETS, army.RocketCrateCount))
 			.ToList();
 		var stack = NearestPassable(spawn - (middle - spawn).Normalized() * CRATE_OFFSET);
 		var crateSpots = GameUtils.BuildRingScatterSlots(stack, crates.Count, CRATE_SPACING);

@@ -13,6 +13,8 @@ public static class ArmyLimits
 	// Grid cells each takes: 1 = 1x1, 2 = 2x1 (lying), 4 = 2x2.
 	public const int SOLDIER_CELLS = 1;
 	public const int CRATE_CELLS = 1;
+	/// <summary>The rocket in it takes out a tank or a heli by itself, so it costs more room than other crates.</summary>
+	public const int ROCKET_CRATE_CELLS = 2;
 	public const int HELI_CELLS = 2;
 	public const int TANK_CELLS = 4;
 	public const int ARTILLERY_CELLS = 4;
@@ -35,7 +37,10 @@ public static class ArmyLimits
 			army.TowerCrateCount, army.TurretCrateCount, army.GrenadeCrateCount,
 			army.SandbagCrateCount, army.TrenchCrateCount,
 		};
-		int[] units = { army.SoldierCount, army.TankCount, army.HeliCount, army.ArtiCount };
+		int[] units =
+		{
+			army.SoldierCount, army.TankCount, army.HeliCount, army.ArtiCount, army.RocketCrateCount,
+		};
 		// Before adding up: a negative count would make room for more of something else.
 		if (units.Concat(crates).Any(count => count < 0))
 			return "a negative count";
@@ -51,6 +56,7 @@ public static class ArmyLimits
 			+ (long)army.TankCount * TANK_CELLS
 			+ (long)army.HeliCount * HELI_CELLS
 			+ (long)army.ArtiCount * ARTILLERY_CELLS
+			+ (long)army.RocketCrateCount * ROCKET_CRATE_CELLS
 			+ crates.Sum(count => (long)count * CRATE_CELLS);
 		if (cells > GRID_ROWS * GRID_COLS)
 			return $"{cells} cells, at most {GRID_ROWS * GRID_COLS} fit";

@@ -286,6 +286,13 @@ CRATE_ICONS = {
         tilt(box(27, 38, 37, 44)),
         tilt([(19, 43), (45, 43), (45, 54), (32, 62), (19, 54)]),
     ],
+    # Rocket, flying up to the right: fat warhead with a pointed nose, thin motor tube, tail fins.
+    "Rockets": [
+        tilt([(32, 0), (40, 11), (40, 21), (35, 28), (29, 28), (24, 21), (24, 11)]),
+        tilt(box(28.5, 30, 35.5, 57)),
+        tilt([(26, 42), (26, 54), (18, 60), (18, 50)]),
+        tilt([(38, 42), (38, 54), (46, 60), (46, 50)]),
+    ],
 }
 
 GROUPS = [

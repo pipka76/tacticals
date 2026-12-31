@@ -13,5 +13,7 @@ public enum CrateContent
     /// <summary>Short sandbag walls: one crate puts up <see cref="Crate.Charges"/> of them, one site at a time.</summary>
     SANDBAGS,
     /// <summary>Trenches, dug slowly: one crate is <see cref="Crate.Charges"/> of them, one site at a time.</summary>
-    TRENCH
+    TRENCH,
+    /// <summary>Not a structure: a single rocket, for the soldier who works the crate, against a tank or a heli.</summary>
+    ROCKETS
 }

@@ -8,6 +8,8 @@ public enum SoldierWeapon
 {
 	HANDGUN,
 	GRENADE,
+	/// <summary>One shot at a tank or a heli, out to ROCKET_RANGE.</summary>
+	ROCKET,
 	/// <summary>Not for attacking: held to his face while he spots, or commands a tank from its hatch.</summary>
 	BINOCULARS
 }
@@ -58,6 +60,42 @@ public partial class Soldier : MovableTeamEntity
 	private const float GRENADE_SCATTER = 0.05f;
 	private const float GRENADE_MIN_SCATTER = 1f;
 	private bool _hasGrenade;
+	/// <summary>How far he fires a rocket, m. He sees to AWARE_RADIUS himself; beyond it someone of his team has to be spotting the target.</summary>
+	public const float ROCKET_RANGE = 120f;
+	/// <summary>Slow enough that a heli (10 m/s) can turn out of its way from afar: it doesn't home in.</summary>
+	private const float ROCKET_SPEED = 50f;
+	/// <summary>Half-angle of the cone his rockets go off in, degrees: up to 2 m either way at ROCKET_RANGE.</summary>
+	private const float ROCKET_SPREAD = 1f;
+	/// <summary>Punch for what it strikes: as a grenade's, wrecks any vehicle but caves no trench in (Trench.COLLAPSE_AT).</summary>
+	private const int ROCKET_DAMAGE = 100;
+	/// <summary>A shaped charge: all but nothing goes sideways. Under HEAVY_BREAK, so a near miss never hurts a vehicle.</summary>
+	private const int ROCKET_BLAST = 50;
+	private const float ROCKET_BLAST_RADIUS = 1.5f;
+	/// <summary>Seconds after which a rocket that hit nothing blows itself up. Long after its fall to the ground.</summary>
+	private const float ROCKET_LIFE = 20f;
+	private const float ROCKET_HEARD_RANGE = 150f;
+	/// <summary>How quickly the target's velocity he leads by follows its real one, per second.</summary>
+	private const float TRACK_RATE = 5f;
+	private TeamEntity _tracked;
+	private Vector3 _trackedAt;
+	private Vector3 _trackedVelocity;
+	/// <summary>The tube on his shoulder, shown by UpdateTube.</summary>
+	private Node3D _tube;
+	/// <summary>Where the middle of the tube is, right above its grip, from his feet, in metres; he faces -Z.</summary>
+	private static readonly Vector3 TubeAt = new(0.43f, 1.17f, -0.2f);
+	/// <summary>How far ahead of there the rocket starts, m.</summary>
+	private const float TUBE_MUZZLE = 0.5f;
+	private const double EMPTY_TUBE_SECONDS = 1.5;
+	private double _emptyTubeT;
+
+	/// <summary>Whether he carries a rocket, in the tube on his shoulder for all to see. Synchronized.</summary>
+	[Export]
+	public bool NetRocket { get; set; }
+
+	/// <summary>How far up he points the tube while he attacks, radians. Synchronized.</summary>
+	[Export]
+	public float NetTubePitch { get; set; }
+	private const float TUBE_PITCH_STEP = 0.05f;
 	private double _attackT = 0.0;
 	private double _eyeAngle = 0.0;
 
@@ -188,11 +226,50 @@ public partial class Soldier : MovableTeamEntity
 			foreach (var body in _binoculars.FindChildren("*", nameof(CollisionObject3D), true, false))
 				body.QueueFree();
 		_helmet = GetNodeOrNull<Node>("Helmet");
+		AddTube();
 		//_synchronizer.SetVisibilityFor();
 		AddChild(_rayCast);
 		AddToGroup(EntityGroup.GROUND_UNIT);
 		AddToGroup(EntityGroup.SOLDIERS);
 		ApplyTeamColor();
+	}
+
+	/// <summary>The launch tube he has while he carries a rocket, on his right shoulder.</summary>
+	private void AddTube()
+	{
+		if (GameUtils.IsHeadless)
+			return;
+		_tube = RocketEffect.CreateTube();
+		_tube.Visible = false;
+		AddChild(_tube);
+		// The soldier's own node is scaled.
+		var scale = Vector3.One / Scale;
+		_tube.Position = TubeAt * scale;
+		_tube.Scale = scale;
+	}
+
+	/// <summary>
+	/// Shows the tube, from synced state: with the rocket in it while he has one, empty for a moment
+	/// after the launch, then he throws it away. Never while he spots or is aboard anything, his hands full.
+	/// </summary>
+	private void UpdateTube(double delta)
+	{
+		if (_tube == null)
+			return;
+		if (NetRocket)
+			_emptyTubeT = EMPTY_TUBE_SECONDS;
+		else if (_emptyTubeT > 0.0)
+			_emptyTubeT -= delta;
+		_tube.Visible = _emptyTubeT > 0.0 && !NetBinoculars && !IsInState(TeamEntityStates.BOARDED);
+		if (!_tube.Visible)
+			return;
+
+		RocketEffect.SetLoaded(_tube, NetRocket);
+		// Front ahead, grip down, sight towards his head; up at what he aims at.
+		float up = IsInState(TeamEntityStates.ATTACK) ? NetTubePitch : 0f;
+		var front = new Vector3(0, Mathf.Sin(up), -Mathf.Cos(up));
+		var top = new Vector3(0, Mathf.Cos(up), Mathf.Sin(up));
+		_tube.Basis = new Basis(top, front, top.Cross(front)).Scaled(Vector3.One / Scale);
 	}
 
 	/// <summary>Blue is the model's own colour; the other teams get their uniform tinted. The parachute always is.</summary>
@@ -258,6 +335,7 @@ public partial class Soldier : MovableTeamEntity
     // Called every frame. 'delta' is the elapsed time since the previous frame.
     public override void _Process(double delta)
 	{
+		UpdateTube(delta);
         HandleAnimation();
 		UpdateSounds(delta);
 		UpdateRecruitBar();
@@ -403,6 +481,11 @@ public partial class Soldier : MovableTeamEntity
 		// Eyes on the enemy from the start, not only when he fires: Spotting and the fog of war go by where he looks.
 		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && !_enemyTarget.IsInState(TeamEntityStates.TERMINATED))
 			RotateTowards(new Vector3(_enemyTarget.GlobalPosition.X, 0, _enemyTarget.GlobalPosition.Z));
+		if (NetRocket)
+		{
+			Track(_enemyTarget, delta);
+			AimTube(_enemyTarget);
+		}
 
 		// Fire in ~5s intervals as long as target remains in range + visible.
 		_attackT -= delta;
@@ -412,14 +495,14 @@ public partial class Soldier : MovableTeamEntity
 		_attackT = ATTACK_INTERVAL;
 
 		// A heli overhead only keeps him busy while there is nobody else.
-		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && _enemyTarget.IsFlying
+		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && _enemyTarget.IsFlying && !NetRocket
 			&& FindVisibleEnemy(AWARE_RADIUS) is TeamEntity other)
 			_enemyTarget = other;
 
 		// Target can disappear (freed) or be unset.
 		if (_enemyTarget == null || !GodotObject.IsInstanceValid(_enemyTarget) || _enemyTarget.IsInState(TeamEntityStates.TERMINATED) || !_enemyTarget.IsHostileTo(_teamMembership)
 			// The grenade is gone (or the target got out of reach): the rifle can't hurt it.
-			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(_enemyTarget)))
+			|| (!_enemyTarget.CanBeHurtBy(RIFLE_DAMAGE) && !CanGrenade(_enemyTarget) && !CanRocket(_enemyTarget)))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -428,11 +511,19 @@ public partial class Soldier : MovableTeamEntity
 
 		RotateTowards(new Vector3(_enemyTarget.GlobalPosition.X, 0, _enemyTarget.GlobalPosition.Z));
 
-		// Range check
-		if (!Sight.IsInRange(_enemyTarget, GlobalPosition, AWARE_RADIUS))
+		// Range check: further for a rocket, as long as his team still sees what he can't.
+		bool rocket = CanRocket(_enemyTarget);
+		if (!rocket && !Sight.IsInRange(_enemyTarget, GlobalPosition, AWARE_RADIUS))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
+			return;
+		}
+
+		// Someone else's rocket is about to hit it: his own may not be needed.
+		if (rocket && Main3d.Current.Projectiles.IsRocketOnWay(_teamMembership, _enemyTarget))
+		{
+			_attackT = ROCKET_WAIT;
 			return;
 		}
 
@@ -441,7 +532,7 @@ public partial class Soldier : MovableTeamEntity
 		var enemyAim = AimPointOf(_enemyTarget);
 
 		// Visibility/LoS check
-		if (HasLineOfSight(space, myEye, _enemyTarget, enemyAim))
+		if ((!rocket || HasLineOfSight(space, MuzzleTowards(enemyAim), _enemyTarget, enemyAim)) && HasLineOfSight(space, myEye, _enemyTarget, enemyAim))
 		{
 			Spotting.Current?.ShowTarget(_teamMembership, _enemyTarget);
 			FireOnTarget(_enemyTarget, enemyAim);
@@ -458,8 +549,9 @@ public partial class Soldier : MovableTeamEntity
 		&& Sight.IsInRange(enemy, GlobalPosition, AWARE_RADIUS)
 		&& HasLineOfSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f, enemy, AimPointOf(enemy));
 
-	/// <summary>The weapon his next attack uses. A grenade goes first, once; after it he is back on the handgun.</summary>
+	/// <summary>The weapon his next attack uses. A rocket or a grenade goes first, once; after it he is back on the handgun.</summary>
 	public SoldierWeapon Weapon => NetBinoculars ? SoldierWeapon.BINOCULARS
+		: NetRocket ? SoldierWeapon.ROCKET
 		: _hasGrenade ? SoldierWeapon.GRENADE : SoldierWeapon.HANDGUN;
 
 	/// <summary>The tank he is in puts him in its hatch as its commander (true) or not, every frame.</summary>
@@ -484,16 +576,138 @@ public partial class Soldier : MovableTeamEntity
 		return _hasGrenade && !target.IsFlying && flat.Length() <= GRENADE_RANGE;
 	}
 
+	/// <summary>How long he waits before he looks again whether another's rocket has settled it, seconds.</summary>
+	private const double ROCKET_WAIT = 0.3;
+
+	/// <summary>
+	/// Whether he has a rocket and <paramref name="target"/> is worth it and in reach: a tank or a heli
+	/// within ROCKET_RANGE, that he sees himself (AWARE_RADIUS) or someone of his team spots right now.
+	/// </summary>
+	private bool CanRocket(TeamEntity target) =>
+		NetRocket && target is (Tank or Heli { IsCrashing: false })
+		&& Sight.IsInRange(target, GlobalPosition, ROCKET_RANGE)
+		&& (Sight.IsInRange(target, GlobalPosition, AWARE_RADIUS) || Spotting.Current?.IsSpotted(_teamMembership, target) == true);
+
+	/// <summary>
+	/// The nearest tank or heli he can fire his rocket at now: one his team spots (he turns to it) or
+	/// that he sees himself, with nothing in between, and no other rocket on its way there.
+	/// </summary>
+	private TeamEntity FindRocketTarget()
+	{
+		if (!NetRocket)
+			return null;
+		var eye = GlobalPosition + Vector3.Up * 1.4f;
+		return Sight.FindNearest(this, eye, ROCKET_RANGE, enemy =>
+		{
+			if (!CanRocket(enemy) || enemy.IsInState(TeamEntityStates.TERMINATED) || !enemy.IsHostileTo(_teamMembership))
+				return false;
+			var aim = AimPointOf(enemy);
+			return (Spotting.Current?.IsSpotted(_teamMembership, enemy) == true || IsInFieldOfView(eye, aim, SOLDIER_FOV))
+				&& !Main3d.Current.Projectiles.IsRocketOnWay(_teamMembership, enemy)
+				&& HasLineOfSight(GetWorld3D().DirectSpaceState, eye, enemy, aim)
+				&& HasLineOfSight(GetWorld3D().DirectSpaceState, MuzzleTowards(aim), enemy, aim);
+		});
+	}
+
+	/// <summary>The middle of its body, which a rocket is aimed at.</summary>
+	private static Vector3 RocketAimOf(TeamEntity target) => target.GlobalPosition + Vector3.Up * (target is Heli ? 2.5f : 1.2f);
+
+	/// <summary>The front of his tube once he faces <paramref name="point"/> and points it there.</summary>
+	private Vector3 MuzzleTowards(Vector3 point)
+	{
+		var flat = new Vector3(point.X - GlobalPosition.X, 0, point.Z - GlobalPosition.Z);
+		if (flat.LengthSquared() < 0.01f)
+			return GlobalPosition + Vector3.Up * 1.5f;
+		flat = flat.Normalized();
+		var tube = GlobalPosition + flat.Cross(Vector3.Up) * TubeAt.X + Vector3.Up * TubeAt.Y - flat * TubeAt.Z;
+		return tube + (point - tube).Normalized() * TUBE_MUZZLE;
+	}
+
+	/// <summary>Points the tube up at <paramref name="target"/>, in steps so that a hovering heli isn't sent every frame.</summary>
+	private void AimTube(TeamEntity target)
+	{
+		if (target == null || !GodotObject.IsInstanceValid(target))
+			return;
+		var to = RocketAimOf(target) - (GlobalPosition + Vector3.Up * TubeAt.Y);
+		float up = Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length());
+		if (Mathf.Abs(up - NetTubePitch) >= TUBE_PITCH_STEP)
+			NetTubePitch = up;
+	}
+
+	/// <summary>Follows how <paramref name="target"/> moves while he aims, to fire ahead of it.</summary>
+	private void Track(TeamEntity target, double delta)
+	{
+		if (target == null || !GodotObject.IsInstanceValid(target) || delta <= 0.0)
+		{
+			_tracked = null;
+			return;
+		}
+		var at = target.GlobalPosition;
+		if (target != _tracked)
+		{
+			_tracked = target;
+			_trackedVelocity = Vector3.Zero;
+		}
+		else
+			_trackedVelocity = _trackedVelocity.Lerp((at - _trackedAt) / (float)delta, 1f - Mathf.Exp(-TRACK_RATE * (float)delta));
+		_trackedAt = at;
+	}
+
+	/// <summary>
+	/// His one rocket, at where <paramref name="enemy"/> will be when it gets there if it goes on as it
+	/// does. It flies straight, so there is no drop to allow for; missing, it flies on (ProjectileModel.Rocket).
+	/// </summary>
+	private void FireRocket(TeamEntity enemy)
+	{
+		NetRocket = false;
+		var aim = RocketAimOf(enemy);
+		var from = MuzzleTowards(aim);
+		var meet = aim;
+		if (enemy == _tracked)
+			for (int i = 0; i < 3; i++)
+				meet = aim + _trackedVelocity * (from.DistanceTo(meet) / ROCKET_SPEED);
+
+		Main3d.Current.Audio.Play3D("rocket_launch", from);
+		Spotting.Current?.OnShot(this, ROCKET_HEARD_RANGE);
+		Main3d.Current.Projectiles.Spawn(new Projectile()
+		{
+			Shooter = this,
+			Target = enemy,
+			Pos = from,
+			Vel = Projectile.Scatter(meet - from, ROCKET_SPREAD) * ROCKET_SPEED,
+			Mask = 0b1111,
+			ShooterRid = GetRid(),
+			Life = ROCKET_LIFE,
+			Damage = ROCKET_BLAST,
+			DirectDamage = ROCKET_DAMAGE,
+			BlastRadius = ROCKET_BLAST_RADIUS,
+			Model = ProjectileModel.Rocket,
+			ImpactSound = "artillery_shell_impact"
+		});
+	}
+
 	/// <summary>Known only where he is simulated (server / offline).</summary>
 	public bool HasGrenade => _hasGrenade;
 
-	public void GiveGrenade()
+	/// <summary>Whether he already carries what <paramref name="crate"/> hands out: another would be wasted.</summary>
+	private bool HasGoodsOf(Crate crate) => crate.Content == CrateContent.ROCKETS ? NetRocket : _hasGrenade;
+
+	private void GiveGoodsOf(Crate crate)
 	{
-		_hasGrenade = true;
+		if (crate.Content == CrateContent.ROCKETS)
+			NetRocket = true;
+		else
+			_hasGrenade = true;
 	}
 
 	private void FireOnTarget(TeamEntity enemy, Vector3 target)
 	{
+		if (CanRocket(enemy))
+		{
+			FireRocket(enemy);
+			return;
+		}
+
 		if (CanGrenade(enemy))
 		{
 			_hasGrenade = false;
@@ -552,7 +766,7 @@ public partial class Soldier : MovableTeamEntity
         {
             _awareT = AWARE_CHECK_INTERVAL;
 
-            var enemy = FindVisibleEnemy(AWARE_RADIUS);
+            var enemy = FindRocketTarget() ?? FindVisibleEnemy(AWARE_RADIUS);
             if (enemy != null)
             {
                 _enemyTarget = enemy as TeamEntity;
@@ -575,12 +789,12 @@ public partial class Soldier : MovableTeamEntity
 	}
 
 	/// <summary>
-	/// Walks to a supply crate and works it for a grenade. A direct player order, so whatever was
+	/// Walks to a supply crate and works it for a grenade or a rocket. A direct player order, so whatever was
 	/// queued is dropped. Does nothing when he already carries one - the charge would be wasted.
 	/// </summary>
 	public void Arm(Crate crate)
 	{
-		if (_hasGrenade || crate.Charges <= 0)
+		if (HasGoodsOf(crate) || crate.Charges <= 0)
 			return;
 
 		MoveTo(new Vector2(crate.GlobalPosition.X, crate.GlobalPosition.Z));
@@ -590,7 +804,7 @@ public partial class Soldier : MovableTeamEntity
 	private void HandleArming(double delta)
 	{
 		var crate = _armCrate;
-		if (crate == null || !GodotObject.IsInstanceValid(crate) || crate.IsQueuedForDeletion() || crate.Charges <= 0 || _hasGrenade)
+		if (crate == null || !GodotObject.IsInstanceValid(crate) || crate.IsQueuedForDeletion() || crate.Charges <= 0 || HasGoodsOf(crate))
 		{
 			_armCrate = null;
 			TransitionToNextState();
@@ -624,7 +838,7 @@ public partial class Soldier : MovableTeamEntity
 
 		_armT = 0.0;
 		if (crate.TakeCharge())
-			GiveGrenade();
+			GiveGoodsOf(crate);
 		_armCrate = null;
 		TransitionToNextState();
 	}
@@ -1261,6 +1475,10 @@ public partial class Soldier : MovableTeamEntity
 			PlayAnimation(moved ? "Walking" : "Idle");
 		}
 		_animLastPos = GlobalPosition;
+
+		// The tube to his eye; anyone else fights in whatever pose he was in.
+		if (IsInState(TeamEntityStates.ATTACK) && _emptyTubeT > 0.0)
+			PlayAnimation("Aiming");
 
 		if (IsInState(TeamEntityStates.TERMINATED))
 		{

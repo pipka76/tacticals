@@ -16,6 +16,8 @@ public static class TargetRange
     private const float ROW_Z = 225f;
     /// <summary>Crews get in once the vehicles and structures have settled in the level.</summary>
     private const double CREW_DELAY = 0.5;
+    /// <summary>How far from the row the rocket crate lies: within a rocket's range, beyond where a soldier sees.</summary>
+    private const float ROCKETS_AWAY = 80f;
 
     private const string TANK = "res://Scenes/Game/Tank.tscn";
     private const string HELI = "res://Scenes/Game/Heli.tscn";
@@ -51,6 +53,11 @@ public static class TargetRange
         var crate = GD.Load<PackedScene>(CRATE).Instantiate<Crate>();
         crate.Content = CrateContent.GRENADES;
         demo.SpawnEntity(crate, new Vector2(168f, ROW_Z));
+
+        // North of the row, for whoever comes to shoot at it.
+        var rockets = GD.Load<PackedScene>(CRATE).Instantiate<Crate>();
+        rockets.Content = CrateContent.ROCKETS;
+        demo.SpawnEntity(rockets, new Vector2(48f, ROW_Z - ROCKETS_AWAY));
 
         for (int i = 0; i < 3; i++)
         {

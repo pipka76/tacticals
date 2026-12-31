@@ -708,8 +708,13 @@ public partial class BattleHud : Control
 		}
 	}
 
-	/// <summary>The small extra icon beside a unit's own: a parachute while a soldier comes down under one.</summary>
-	private Texture2D BadgeFor(TeamEntity entity) => entity is Soldier { IsAirborne: true } ? ParachuteIcon : null;
+	/// <summary>The small extra icon beside a unit's own: a parachute while a soldier comes down under one, else the rocket he carries.</summary>
+	private Texture2D BadgeFor(TeamEntity entity) => entity switch
+	{
+		Soldier { IsAirborne: true } => ParachuteIcon,
+		Soldier { NetRocket: true } => OverheadIcons.CrateIcon(CrateContent.ROCKETS),
+		_ => null,
+	};
 
 	/// <summary>A structure has the icon of the crate it came in.</summary>
 	private static Texture2D PostIcon(TeamEntity post) => post switch

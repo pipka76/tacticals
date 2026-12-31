@@ -25,15 +25,15 @@ public partial class Crate : TeamEntity, IPassengers
     public CrateContent Content { get; set; } = CrateContent.SMALL_TOWER;
 
     /// <summary>
-    /// How many times a supply crate (<see cref="CrateContent.GRENADES"/>) can still be worked for
+    /// How many times a supply crate (<see cref="IsSupply"/>) can still be worked for
     /// its goods, or how many structures a crate that holds several (<see cref="HoldsSeveral"/>) can
-    /// still put up. The crate is gone once the last one is taken.
+    /// still put up. The crate is gone once the last one is taken. A crate of ROCKETS holds just the one.
     /// </summary>
     [Export]
     public int Charges { get; set; } = 3;
 
     /// <summary>A crate of goods handed out to soldiers, as opposed to one that builds a structure.</summary>
-    public bool IsSupply => Content == CrateContent.GRENADES;
+    public bool IsSupply => Content is CrateContent.GRENADES or CrateContent.ROCKETS;
 
     /// <summary>
     /// A crate of several structures: each placed and unpacked takes one <see cref="Charges"/>, and
@@ -97,6 +97,8 @@ public partial class Crate : TeamEntity, IPassengers
     public override void _Ready()
     {
         _owner = null;
+        if (Content == CrateContent.ROCKETS)
+            Charges = 1;
         _parachute = GetNodeOrNull<Node3D>("Parachute");
         AddToGroup(EntityGroup.GROUND_UNIT);
     }

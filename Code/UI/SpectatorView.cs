@@ -180,6 +180,8 @@ public partial class SpectatorView : Control
 			BotOrderKind.Board => (hud.BoardIcon, BoardColor),
 			BotOrderKind.Exit => (hud.ExitIcon, BoardColor),
 			BotOrderKind.Fire => (hud.FireIcon, FireColor),
+			BotOrderKind.Deploy => (hud.DeployIcon, MoveColor),
+			BotOrderKind.Land => (hud.LandIcon, MoveColor),
 			BotOrderKind.Arm or BotOrderKind.Build => (hud.BuildIcon, BoardColor),
 			_ => (hud.SpotIcon, Colors.White),
 		};

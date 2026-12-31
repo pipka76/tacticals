@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using tacticals.Code.Maps;
 
@@ -10,7 +11,12 @@ public enum ProjectileModel
     Grenade,
     Shell,
     /// <summary>A smoke canister: hurts nobody, opens a cloud where it lands (SmokeScreens).</summary>
-    Smoke
+    Smoke,
+    /// <summary>
+    /// A rocket: flies straight while its motor burns (ProjectileManager.ROCKET_BURN), then drops like
+    /// anything else. So one that misses goes on, and bursts on whatever it comes down on.
+    /// </summary>
+    Rocket
 }
 
 public struct Projectile
@@ -19,6 +25,7 @@ public struct Projectile
     public Vector3 Vel;
     public float Life;
     public int Damage;
+    public int DirectDamage;        // > 0: an explosive's punch for the one target it strikes itself (a rocket's shaped charge); Damage is the blast around
     public float BlastRadius;  // > 0: explodes (fuse end or impact) and damages everything in range
     public uint Mask;
     public Rid ShooterRid;     // for exclude
@@ -33,6 +40,14 @@ public struct Projectile
     // copy (no hits, no damage) until the server tells them where it ended.
     public int Id;
     public bool Cosmetic;
+
+    public TeamEntity? Target;      // optional: what it was fired at (a rocket: see ProjectileManager.IsRocketOnWay)
+
+    /// <summary>Seconds it has been flying.</summary>
+    public float Age;
+
+    /// <summary>Its motor carries it: nothing pulls it down yet.</summary>
+    public readonly bool IsPowered => Model == ProjectileModel.Rocket && Age < ProjectileManager.ROCKET_BURN;
 
     /// <summary>Thrown or fired as a thing one can see, rather than a bullet: an explosive or a smoke canister.</summary>
     public readonly bool HasModel => BlastRadius > 0f || Model == ProjectileModel.Smoke;
@@ -88,6 +103,11 @@ public struct Projectile
 public partial class ProjectileManager : Node3D
 {
     public static readonly Vector3 GRAVITY = new Vector3(0, -9.81f, 0);
+    /// <summary>
+    /// Seconds a rocket's motor burns, on the server and in the players' copies alike. At a rocket's
+    /// speed (Soldier.ROCKET_SPEED) it flies straight for 150 m, further than anyone fires one.
+    /// </summary>
+    public const float ROCKET_BURN = 3f;
     private readonly List<Projectile> _projs = new();
 
     [Export] public bool DebugDrawProjectiles = false;
@@ -195,8 +215,12 @@ public partial class ProjectileManager : Node3D
     /// <summary>Look of an explosive in flight: a thrown grenade (pin out) or a shell, nose along its flight.</summary>
     private Node3D CreateVisual(ProjectileModel model, Vector3 pos, Vector3 vel)
     {
-        var visual = new Node3D();
-        if (model == ProjectileModel.Shell)
+        var visual = model == ProjectileModel.Rocket ? RocketEffect.CreateFlying() : new Node3D();
+        if (model == ProjectileModel.Rocket)
+        {
+            // Complete as it is.
+        }
+        else if (model == ProjectileModel.Shell)
         {
             _shell ??= GD.Load<PackedScene>(SHELL_SCENE);
             var shell = _shell.Instantiate<Node3D>();
@@ -219,18 +243,20 @@ public partial class ProjectileManager : Node3D
         }
         AddChild(visual);
         visual.GlobalPosition = pos;
-        if (model == ProjectileModel.Shell)
+        if (model is ProjectileModel.Shell or ProjectileModel.Rocket)
             PointAlong(visual, vel);
         return visual;
     }
 
-    /// <summary>Moves an explosive's model to <paramref name="to"/>: a shell keeps its nose on the flight path, a grenade tumbles.</summary>
+    /// <summary>Moves an explosive's model to <paramref name="to"/>: a shell or a rocket keeps its nose on the flight path, a grenade tumbles.</summary>
     private static void MoveVisual(in Projectile p, Vector3 to, float dt)
     {
         if (p.Visual == null) return;
         p.Visual.GlobalPosition = to;
-        if (p.Model == ProjectileModel.Shell)
+        if (p.Model is ProjectileModel.Shell or ProjectileModel.Rocket)
         {
+            if (p.Model == ProjectileModel.Rocket && !p.IsPowered)
+                RocketEffect.BurnOut(p.Visual);
             PointAlong(p.Visual, p.Vel);
             return;
         }
@@ -254,7 +280,11 @@ public partial class ProjectileManager : Node3D
     {
         var visual = _projs[i].Visual;
         if (visual != null && GodotObject.IsInstanceValid(visual))
+        {
+            if (_projs[i].Model == ProjectileModel.Rocket)
+                RocketEffect.LeaveTrail(visual, this);
             visual.QueueFree();
+        }
         _projs.RemoveAt(i);
     }
 
@@ -317,7 +347,9 @@ public partial class ProjectileManager : Node3D
             }
 
             Vector3 from = p.Pos;
-            p.Vel += GRAVITY * dt;
+            p.Age += dt;
+            if (!p.IsPowered)
+                p.Vel += GRAVITY * dt;
             Vector3 to   = p.Pos + p.Vel * dt;
 
             if (drawTrails)
@@ -510,12 +542,46 @@ public partial class ProjectileManager : Node3D
         return false;
     }
 
+    /// <summary>
+    /// What a shaped charge went off against: the entity whose collider <paramref name="hit"/> met -
+    /// the vehicle, when that was somebody sitting hidden inside it. Null for the ground, a trunk...
+    /// </summary>
+    private static TeamEntity? Struck(Godot.Collections.Dictionary hit)
+    {
+        TeamEntity? struck = null;
+        if (hit.TryGetValue("collider", out var cv))
+            for (var n = cv.AsGodotObject() as Node; n != null && struck == null; n = n.GetParent())
+                struck = n as TeamEntity;
+        if (struck == null || struck.Visible)
+            return struck;
+        foreach (var entity in Sight.Targets)
+            if (entity.Passengers.Contains(struck))
+                return entity;
+        return struck;
+    }
+
+    /// <summary>
+    /// Server / offline: whether a rocket of <paramref name="team"/>'s is flying at <paramref name="target"/>
+    /// and hasn't passed it yet. Men with one each wait for it to land rather than all fire at the same tank.
+    /// </summary>
+    public bool IsRocketOnWay(TeamMembership team, TeamEntity target)
+    {
+        foreach (var p in _projs)
+            if (p.Model == ProjectileModel.Rocket && p.Target == target && GodotObject.IsInstanceValid(p.Shooter)
+                && p.Shooter.IsMemberOf(team) && p.Vel.Dot(target.GlobalPosition - p.Pos) > 0f)
+                return true;
+        return false;
+    }
+
     private void HandleHit(Projectile p, Godot.Collections.Dictionary hit)
     {
         var hitPos = (Vector3)hit["position"];
 
         if (p.BlastRadius > 0f)
         {
+            // Before the blast: what it struck takes the full punch, wherever on it that was.
+            if (p.DirectDamage > 0)
+                Struck(hit)?.TakeHit(p.DirectDamage, p.Shooter, hitPos, blast: true);
             Explode(hitPos, p);
             return;
         }

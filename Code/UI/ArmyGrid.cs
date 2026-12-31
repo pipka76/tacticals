@@ -32,6 +32,7 @@ public partial class ArmyGrid : VBoxContainer
         CRATE_GRENADES = 0x0A00 | ArmyLimits.CRATE_CELLS,
         CRATE_SANDBAGS = 0x0B00 | ArmyLimits.CRATE_CELLS,
         CRATE_TRENCH = 0x0C00 | ArmyLimits.CRATE_CELLS,
+        CRATE_ROCKETS = 0x0D00 | ArmyLimits.ROCKET_CRATE_CELLS,
     }
 
     /// <summary>One entry of the catalog: what it places, its name and its in-game icon.</summary>
@@ -49,6 +50,7 @@ public partial class ArmyGrid : VBoxContainer
         new(UnitType.CRATE_GRENADES, "Grenade crate", "res://Assets/UI/Crates/Grenades.svg", true),
         new(UnitType.CRATE_SANDBAGS, "Sandbag crate", "res://Assets/UI/Crates/Sandbags.svg", true),
         new(UnitType.CRATE_TRENCH, "Trench crate", "res://Assets/UI/Crates/Trench.svg", true),
+        new(UnitType.CRATE_ROCKETS, "Rocket crate", "res://Assets/UI/Crates/Rockets.svg", true),
     };
 
     // Same defaults as BattleHud's palette, so the menu and the battle look alike.
@@ -218,6 +220,9 @@ public partial class ArmyGrid : VBoxContainer
                 case UnitType.CRATE_TRENCH:
                     aSetup.TrenchCrateCount++;
                     break;
+                case UnitType.CRATE_ROCKETS:
+                    aSetup.RocketCrateCount++;
+                    break;
             }
         }
 
@@ -251,7 +256,7 @@ public partial class ArmyGrid : VBoxContainer
             if (entry.IsCrate && !cratesStarted)
             {
                 cratesStarted = true;
-                _catalogSlots.AddChild(new VSeparator { CustomMinimumSize = new Vector2(16, 0) });
+                _catalogSlots.AddChild(new VSeparator { CustomMinimumSize = new Vector2(12, 0) });
             }
             _catalogSlots.AddChild(CreateSlot(entry));
         }
