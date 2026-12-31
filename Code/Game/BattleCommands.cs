@@ -329,7 +329,12 @@ public partial class BattleCommands : Node
 				DoExit(team, paths, points[0]);
 				return true;
 			case BotOrderKind.Fire:
-				DoFire(team, new Vector3(points[0].X, Main3d.Current.Map.GetTerrainHeight(points[0]), points[0].Y));
+				var spot = new Vector3(points[0].X, Main3d.Current.Map.GetTerrainHeight(points[0]), points[0].Y);
+				if (order.Units.Count == 0)
+					DoFire(team, spot);
+				// A player's order is always the whole team's; a bot can tell each gun its own target.
+				foreach (var gun in units.OfType<Artillery>())
+					gun.FireAt(spot);
 				return true;
 			case BotOrderKind.Spot:
 				DoSpot(team, paths, points[0]);
