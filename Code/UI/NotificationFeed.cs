@@ -31,6 +31,7 @@ public partial class NotificationFeed : VBoxContainer
 		public Button Button;
 		public Texture2D Icon;
 		public string Text;
+		public Color Color;
 		public Vector2? Spot;
 		public int Count = 1;
 		public float Age;
@@ -83,7 +84,7 @@ public partial class NotificationFeed : VBoxContainer
 	{
 		foreach (var line in _lines)
 		{
-			if (line.Icon != icon || line.Text != text || line.Age > MergeSeconds || !IsNear(line.Spot, spot))
+			if (line.Icon != icon || line.Text != text || line.Color != color || line.Age > MergeSeconds || !IsNear(line.Spot, spot))
 				continue;
 			line.Count++;
 			line.Age = 0f;
@@ -92,7 +93,7 @@ public partial class NotificationFeed : VBoxContainer
 			return;
 		}
 
-		var added = new Line { Icon = icon, Text = text, Spot = spot };
+		var added = new Line { Icon = icon, Text = text, Color = color, Spot = spot };
 		added.Button = CreateButton(added, color);
 		_lines.Insert(0, added);
 		AddChild(added.Button);

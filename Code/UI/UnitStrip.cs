@@ -146,7 +146,7 @@ public partial class UnitStrip : HBoxContainer
 	private void Paint(BattleHud hud, Slot slot, bool lit, float alpha)
 	{
 		slot.Icon.Texture = hud.IconFor(slot.Kind);
-		slot.Icon.Modulate = new Color(lit ? hud.SelectedColor : hud.FriendlyColor, alpha);
+		slot.Icon.Modulate = new Color(lit ? hud.SelectedColor : hud.OwnColor, alpha);
 		if (slot.Lit == lit)
 			return;
 		slot.Lit = lit;

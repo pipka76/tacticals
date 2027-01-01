@@ -8,16 +8,20 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	private bool _processEnabled;
 	private float _draggingBeginTime;
 	private bool _possibleDragging;
-	/// <summary>The left button went down on the command palette or a notification: until it is let go, it isn't a battlefield click.</summary>
+	/// <summary>The left button went down on one of the HUD's controls (BattleHud.IsPointerOverControls): until it is let go, it isn't a battlefield click.</summary>
 	private bool _pressOnHud;
 	
-	private const float ZOOM_STEP = 2f;       // degrees per scroll notch
-	private const float MIN_FOV   = 5f;      // tightest zoom
-	private const float MAX_FOV   = 120f;      // widest view
-	private const float MIN_CAMERA_Y = 5.0f;          // close-to-ground height
-	private const float MAX_CAMERA_Y = 300.0f;          // far height
-	private const float MIN_CAMERA_DEG = -60.0f; // zoomed out: look slightly down
-	private const float MAX_CAMERA_DEG = -15.0f;  // zoomed in: pitch up (level up view)
+	/// <summary>
+	/// What zooming goes between: closest (0) to furthest (1). Heights are metres over the ground,
+	/// pitches degrees, Notches the wheel steps from one end to the other.
+	/// </summary>
+	private readonly record struct ZoomRange(
+		float NearFov, float FarFov, float NearHeight, float FarHeight, float NearPitch, float FarPitch, float Start, float Notches);
+
+	// A player stays close, through one narrow lens (only the camera moves), for a toy-like look.
+	private static readonly ZoomRange PLAYER_ZOOM = new(35f, 35f, 25f, 110f, -40f, -55f, 0.5f, 25f);
+	// A spectator needs the whole battle in view.
+	private static readonly ZoomRange SPECTATOR_ZOOM = new(5f, 120f, 5f, 300f, -15f, -60f, 0.39f, 57.5f);
 	private const float YAW_SENSITIVITY = 0.005f; // radians per pixel
 	private const float EDGE_YAW_PERCENT = 0.05f; // 5% of viewport width on each side
 	private const float EDGE_YAW_SPEED   = 1.75f; // radians/sec at the extreme edge
@@ -94,14 +98,19 @@ public partial class PlayerInput : MultiplayerSynchronizer
 	/// reads and resets it.
 	/// </summary>
 	public int PaletteSlotPressed = -1;
-	/// <summary>World XZ the camera should look at (a clicked notification), or null. Player reads and resets it.</summary>
+	/// <summary>World XZ the camera should look at (a clicked notification, a click on the corner map), or null. Player reads and resets it.</summary>
 	public Vector2? LookAtRequest;
 	/// <summary>A unit of ours to select (its icon on the UnitStrip was clicked), or null. Player reads and resets it.</summary>
 	public TeamEntity SelectRequest;
-    public float CameraFov = 50f;
-	/// <summary>Camera pitch in radians, despite the name - see AdjustFov.</summary>
-	public float CameraDegX = Mathf.DegToRad(MIN_CAMERA_DEG);
-	public float CameraY = MAX_CAMERA_Y;
+	/// <summary>0 (closest) to 1 (furthest); null until first zoomed, the range's Start.</summary>
+	private float? _zoom;
+	private static ZoomRange Range => Spectating.IsSpectating ? SPECTATOR_ZOOM : PLAYER_ZOOM;
+	private float Zoom => _zoom ?? Range.Start;
+	public float CameraFov => Mathf.Lerp(Range.NearFov, Range.FarFov, Zoom);
+	/// <summary>Camera pitch in radians, despite the name.</summary>
+	public float CameraDegX => Mathf.DegToRad(Mathf.Lerp(Range.NearPitch, Range.FarPitch, Zoom));
+	/// <summary>Squared, so zooming is finer close to the ground.</summary>
+	public float CameraY => _groundLevel + Mathf.Lerp(Range.NearHeight, Range.FarHeight, Zoom * Zoom);
 	public float CameraYaw = 0f;
 
 	public static PlayerInput Current
@@ -112,11 +121,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 
 	public void SetGroundLevel(float val)
 	{
-		if (_groundLevel != val)
-		{
-			_groundLevel = val;
-			AdjustFov(0);
-		}
+		_groundLevel = val;
 	}
 
 	public override void _Input(InputEvent @event)
@@ -148,7 +153,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		// Zoom handling (trackpad)
 		if (@event is InputEventPanGesture pg)
 		{
-			AdjustFov(pg.GetDelta().Y);
+			AdjustZoom(pg.GetDelta().Y / 2f);
 			return;
 		}
 
@@ -158,30 +163,19 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			switch (mb.ButtonIndex)
 			{
 				case MouseButton.WheelUp:
-					AdjustFov(-ZOOM_STEP);
+					AdjustZoom(-1f);
 					break;
 				case MouseButton.WheelDown:
-					AdjustFov(+ZOOM_STEP);
+					AdjustZoom(+1f);
 					break;
 			}
 		}
 	}
 	
-	private void AdjustFov(float delta)
+	/// <summary>Zooms by this many wheel notches, out when positive.</summary>
+	private void AdjustZoom(float notches)
 	{
-		float fov = CameraFov + delta;
-		CameraFov = Mathf.Clamp(fov, MIN_FOV, MAX_FOV);
-		
-		// t: 0 (zoomed in) -> 1 (zoomed out)
-		float t = Mathf.InverseLerp(MIN_FOV, MAX_FOV, CameraFov);
-		
-		// As FOV decreases (zoom in => t goes down), Y should decrease:
-		// so lerp from MinY at t=0 to MaxY at t=1.
-		CameraY = Mathf.Lerp(_groundLevel + MIN_CAMERA_Y, _groundLevel + MAX_CAMERA_Y, t*t);
-
-		// As FOV decreases (t down), X rotation increases (pitch up):
-		// so lerp from MaxPitchDeg at t=0 to MinPitchDeg at t=1, or invert t.
-		CameraDegX = Mathf.DegToRad(Mathf.Lerp(MAX_CAMERA_DEG, MIN_CAMERA_DEG, t));
+		_zoom = Mathf.Clamp(Zoom + notches / Range.Notches, 0f, 1f);
 	}
 	
 	public override void _Ready()
@@ -201,8 +195,9 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		var viewport = GetViewport();
 		float width = viewport.GetVisibleRect().Size.X;
 		bool mapOpen = BattleHud.Current?.IsMapOpen == true;
-		// Nor while pointing at a notification: they sit at that edge.
+		// Nor while pointing at a notification or the corner map: they sit at that edge.
 		if (width > 0f && !mapOpen && BattleHud.Current?.IsPointerOverFeed != true
+			&& BattleHud.Current?.IsPointerOverCornerMap != true
 			&& Spectating.Current?.IsPointerOverFeed != true)
 		{
 			float edge = width * EDGE_YAW_PERCENT;
@@ -244,7 +239,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 			IsDragging = false;
 		
 //		if (!IsDragging)
-			// A click on the command palette or a notification is theirs, not the battlefield's.
+			// A click on the HUD's controls is theirs, not the battlefield's.
 			if (Input.IsActionJustPressed("select_entity"))
 				_pressOnHud = BattleHud.Current?.IsPointerOverControls == true;
 			IsSelecting = Input.IsActionPressed("select_entity") && !_pressOnHud;
@@ -262,8 +257,9 @@ public partial class PlayerInput : MultiplayerSynchronizer
                 PaletteSlotPressed = i;
         }
 
-        // A right click on a unit's icon moves the camera, it cancels nothing.
-        if ((Input.IsActionJustPressed("context_menu") && BattleHud.Current?.IsPointerOverUnits != true)
+        // A right click on a unit's icon or the corner map moves the camera, it cancels nothing.
+        if ((Input.IsActionJustPressed("context_menu") && BattleHud.Current?.IsPointerOverUnits != true
+                && BattleHud.Current?.IsPointerOverCornerMap != true)
             || Input.IsActionJustPressed("ui_cancel"))
             _IsCancelPressed = true;
 

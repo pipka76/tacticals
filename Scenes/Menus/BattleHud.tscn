@@ -90,6 +90,7 @@ mouse_filter = 2
 
 [node name="Minimap" parent="MinimapArea/MinimapFrame/Margin" instance=ExtResource("2_view")]
 layout_mode = 2
+mouse_filter = 0
 
 [node name="Notifications" type="VBoxContainer" parent="."]
 layout_mode = 1

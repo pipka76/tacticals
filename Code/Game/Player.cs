@@ -476,7 +476,7 @@ public partial class Player : Node3D
 			// same right click for a cancel.
 			Callable.From(map.ToggleMinimap).CallDeferred();
 		}
-		// A clicked notification: the same jump.
+		// A clicked notification, unit icon or spot on the corner map: the same jump.
 		if (map != null && _inputs.LookAtRequest is { } spot)
 			LookAtGround(map, new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
 		_inputs.LookAtRequest = null;

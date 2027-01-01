@@ -157,8 +157,11 @@ public partial class Soldier : MovableTeamEntity
 	private TeamEntity _boardTarget;
 	/// <summary>Where he stood last frame, so BOARDING walks only while he actually moves (synced position, so every peer agrees).</summary>
 	private Vector3 _animLastPos;
-	/// <summary>Uniform blue of the model, for the blue team's parachute (whose own colour is a neutral grey).</summary>
-	private static readonly Color BlueTeamColor = new(0.093f, 0.18f, 0.397f);
+	/// <summary>The teams' shades, from Docs/ArtStyle.md.</summary>
+	private static readonly Color BlueTeamColor = new("#4a86dc");
+	private static readonly Color RedTeamColor = new("#dc4a3c");
+	private static readonly Color GreenTeamColor = new("#35c78f");
+	private static readonly Color YellowTeamColor = new("#f4c430");
 
 	/// <summary>Clothes of a villager not recruited yet.</summary>
 	private static readonly Color VillagerColor = new(0.45f, 0.33f, 0.18f);
@@ -283,22 +286,10 @@ public partial class Soldier : MovableTeamEntity
 		_tube.Basis = new Basis(top, front, top.Cross(front)).Scaled(Vector3.One / Scale);
 	}
 
-	/// <summary>Blue is the model's own colour; the other teams get their uniform tinted. The parachute always is.</summary>
+	/// <summary>Tints the uniform and the parachute in the team's colour, or a villager's clothes brown.</summary>
 	protected override void ApplyTeamColor()
 	{
-		Color color;
-		switch (_teamMembership)
-		{
-			case TeamMembership.RED: color = Colors.Red; break;
-			case TeamMembership.GREEN: color = Colors.Green; break;
-			case TeamMembership.YELLOW: color = Colors.Yellow; break;
-			case TeamMembership.NEUTRAL: color = VillagerColor; break;
-			default:
-				// Off with what he wore before (a recruited villager).
-				GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh").SetSurfaceOverrideMaterial(2, null);
-				TintTeamColour(GetNodeOrNull("Parachute"), BlueTeamColor);
-				return;
-		}
+		var color = IsMemberOf(TeamMembership.NEUTRAL) ? VillagerColor : TeamColor(_teamMembership);
 
 		var mesh = GetNode<MeshInstance3D>("GeneralSkeleton/SoldierMesh");
 		if (mesh.GetActiveMaterial(2) is StandardMaterial3D mat)
@@ -311,12 +302,12 @@ public partial class Soldier : MovableTeamEntity
 		TintTeamColour(GetNodeOrNull("Parachute"), color);
 	}
 
-	/// <summary>A team's colour as the uniforms and parachutes show it (blue is the uniform's own).</summary>
+	/// <summary>A team's colour: uniforms, parachutes, flags, and the maps, icons and notifications (BattleHud.TeamColor).</summary>
 	public static Color TeamColor(TeamMembership team) => team switch
 	{
-		TeamMembership.RED => Colors.Red,
-		TeamMembership.GREEN => Colors.Green,
-		TeamMembership.YELLOW => Colors.Yellow,
+		TeamMembership.RED => RedTeamColor,
+		TeamMembership.GREEN => GreenTeamColor,
+		TeamMembership.YELLOW => YellowTeamColor,
 		_ => BlueTeamColor,
 	};
 

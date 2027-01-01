@@ -59,6 +59,8 @@ public partial class Spotting : Node
 	{
 		public string Id;
 		public MarkKind Kind;
+		/// <summary>Whose it was when last seen: the team manning it, an empty vehicle's owner.</summary>
+		public TeamMembership Team;
 		public Vector2 Position;
 		public MarkState State;
 		/// <summary>Seconds since the mark entered its state.</summary>
@@ -528,7 +530,7 @@ public partial class Spotting : Node
 			if (enemy.IsMemberOf(TeamMembership.NEUTRAL) && enemy.Owner == team && IsAlive(enemy))
 			{
 				known.HandledDead.Remove(id);
-				known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Parked };
+				known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Team = team, Position = position, State = MarkState.Parked };
 				continue;
 			}
 
@@ -550,7 +552,7 @@ public partial class Spotting : Node
 					bool ourKill = enemy.LastHitBy == team;
 					if (sawIt || ourKill)
 					{
-						known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Position = position, State = MarkState.Dead };
+						known.Marks[id] = new EnemyMark { Id = enemy.NameText, Kind = KindOf(enemy).Value, Team = TeamOf(enemy), Position = position, State = MarkState.Dead };
 						continue;
 					}
 				}
@@ -569,6 +571,7 @@ public partial class Spotting : Node
 				{
 					Id = enemy.NameText,
 					Kind = _gunners.Contains(enemy) ? MarkKind.Turret : KindOf(enemy).Value,
+					Team = TeamOf(enemy),
 					Position = position,
 					State = MarkState.Spotted,
 					Age = hasMark && mark.State == MarkState.Spotted ? mark.Age : 0f,
@@ -589,6 +592,10 @@ public partial class Spotting : Node
 			}
 		}
 	}
+
+	/// <summary>Whose an enemy is: the team manning it, or the owner of an empty or wrecked one.</summary>
+	private static TeamMembership TeamOf(TeamEntity enemy) =>
+		enemy.IsMemberOf(TeamMembership.NEUTRAL) ? enemy.Owner ?? TeamMembership.NEUTRAL : enemy.Team;
 
 	/// <summary>Whether a unit of the team has <paramref name="spot"/> in range and in view.</summary>
 	private static bool LooksAtSpot(List<TeamEntity> spotters, List<ILookout> posts, Vector2 spot)
@@ -689,6 +696,7 @@ public partial class Spotting : Node
 		int n = known.Marks.Count;
 		var ids = new string[n];
 		var kinds = new int[n];
+		var teams = new int[n];
 		var positions = new Vector2[n];
 		var states = new int[n];
 		var ages = new float[n];
@@ -697,16 +705,17 @@ public partial class Spotting : Node
 		{
 			ids[i] = mark.Id;
 			kinds[i] = (int)mark.Kind;
+			teams[i] = (int)mark.Team;
 			positions[i] = mark.Position;
 			states[i] = (int)mark.State;
 			ages[i] = mark.Age;
 			i++;
 		}
-		RpcId(peer, nameof(ReceiveMarks), ids, kinds, positions, states, ages);
+		RpcId(peer, nameof(ReceiveMarks), ids, kinds, teams, positions, states, ages);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
-	private void ReceiveMarks(string[] ids, int[] kinds, Vector2[] positions, int[] states, float[] ages)
+	private void ReceiveMarks(string[] ids, int[] kinds, int[] teams, Vector2[] positions, int[] states, float[] ages)
 	{
 		_received.Clear();
 		for (int i = 0; i < ids.Length; i++)
@@ -715,6 +724,7 @@ public partial class Spotting : Node
 			{
 				Id = ids[i],
 				Kind = (MarkKind)kinds[i],
+				Team = (TeamMembership)teams[i],
 				Position = positions[i],
 				State = (MarkState)states[i],
 				Age = ages[i],

@@ -36,7 +36,7 @@ public partial class BattleHud : Control
 	[Export] public Texture2D SkullIcon;
 	/// <summary>Badge beside a soldier of ours coming down under a parachute, on the maps and over him.</summary>
 	[Export] public Texture2D ParachuteIcon;
-	/// <summary>A base (IGameMap.Bases): ours in FriendlyColor, a found enemy one in EnemyColor - under everything else.</summary>
+	/// <summary>A base (IGameMap.Bases): in its team's colour (TeamColor), an enemy one once found - under everything else.</summary>
 	[Export] public Texture2D FlagIcon;
 	/// <summary>The villagers' camp (IGameMap.Camp), known to everyone from the start: PrepareForBattleMenu shows it too.</summary>
 	[Export] public Texture2D CampIcon;
@@ -59,13 +59,13 @@ public partial class BattleHud : Control
 	/// <summary>Commands not every selected unit can take: still in their slot, barely there.</summary>
 	[Export] public Color UnavailableColor = new(0.6f, 0.6f, 0.6f, 0.15f);
 	[ExportGroup("")]
-	[Export] public Color FriendlyColor = new(0.2f, 0.6f, 1f);
-	[Export] public Color EnemyColor = new(0.87f, 0.21f, 0.25f);
+	/// <summary>Our flag blinks in it while attacked.</summary>
+	[Export] public Color AlertColor = new(1f, 1f, 1f);
 	[Export] public Color CampColor = new(1f, 0.85f, 0.5f);
 	/// <summary>Icon over a crate lying about; one being pulled is in its team's colour.</summary>
 	[Export] public Color CrateColor = new(1f, 1f, 1f);
-	/// <summary>Our units that are selected (so they don't group with the unselected ones either).</summary>
-	[Export] public Color SelectedColor = new(0.7f, 0.95f, 1f);
+	/// <summary>How far towards white our units' colour goes while they are selected (so they don't group with the unselected ones either).</summary>
+	[Export] public float SelectedLightness = 0.65f;
 	/// <summary>Opacity of an enemy we lost sight of, at its last seen position.</summary>
 	[Export] public float LostAlpha = 0.5f;
 	/// <summary>Opacity of our own vehicles standing empty (or where we believe they stand).</summary>
@@ -89,15 +89,26 @@ public partial class BattleHud : Control
 	private Control _bigMap;
 	private MinimapView _bigMapView;
 	private TeamMembership? _team;
-	/// <summary>A player's colours; a spectator's follow the team they watch.</summary>
-	private Color _friendlyColor, _enemyColor;
-	private static readonly Color SPECTATED_ENEMY = new(1f, 0.75f, 0.2f);
 	/// <summary>A spectator just switched teams: until then (msec) whatever turns up was known already.</summary>
 	private ulong _quietUntil;
 	private const ulong SWITCH_QUIET_MS = 1000;
 	private bool IsQuiet => Time.GetTicksMsec() < _quietUntil;
 	/// <summary>The local player's team, while in a level.</summary>
 	public TeamMembership? Team => _team;
+	/// <summary>A team's colour on the maps, icons and notifications; the same for everyone looking.</summary>
+	public Color TeamColor(TeamMembership team) =>
+		team == TeamMembership.NEUTRAL ? CrateColor : Soldier.TeamColor(team);
+
+	/// <summary>The palette and the two kinds of waypoint, whatever team we are.</summary>
+	private static Color BlueColor => Soldier.TeamColor(TeamMembership.BLUE);
+	private static Color RedColor => Soldier.TeamColor(TeamMembership.RED);
+
+	/// <summary>The colour of our own units (for a spectator, of the team watched).</summary>
+	public Color OwnColor => TeamColor(_team ?? TeamMembership.BLUE);
+
+	/// <summary>The colour of our own units that are selected.</summary>
+	public Color SelectedColor => OwnColor.Lerp(Colors.White, SelectedLightness);
+
 	/// <summary>Enemy bases our units have had in view, by position: they stay on the map.</summary>
 	private readonly HashSet<Vector2> _foundBases = new();
 	/// <summary>The player's own pins, known to nobody else.</summary>
@@ -122,8 +133,8 @@ public partial class BattleHud : Control
 	private Label _smokeWait;
 	private StyleBoxFlat _slotNormal, _slotHover, _slotArmed, _slotArmedRed;
 
-	/// <summary>The mouse is over the command palette, a unit's icon or a notification: a click there is not a battlefield click.</summary>
-	public bool IsPointerOverControls => IsPointerOverFeed || IsPointerOverUnits || (Visible && _palette.Visible
+	/// <summary>The mouse is over the command palette, a unit's icon, a notification or the corner map: a click there is not a battlefield click.</summary>
+	public bool IsPointerOverControls => IsPointerOverFeed || IsPointerOverUnits || IsPointerOverCornerMap || (Visible && _palette.Visible
 		&& _palette.GetGlobalRect().HasPoint(GetViewport().GetMousePosition()));
 
 	/// <summary>The mouse is over a notification under the corner map.</summary>
@@ -131,6 +142,10 @@ public partial class BattleHud : Control
 
 	/// <summary>The mouse is over an icon of the unit strip.</summary>
 	public bool IsPointerOverUnits => _units.IsPointerOver;
+
+	/// <summary>The mouse is over the corner map, its frame included.</summary>
+	public bool IsPointerOverCornerMap => _cornerFrame.IsVisibleInTree()
+		&& _cornerFrame.GetGlobalRect().HasPoint(GetViewport().GetMousePosition());
 
 	/// <summary>The big map is open: the mouse belongs to it, not to the battlefield.</summary>
 	public bool IsMapOpen => Visible && _bigMap.Visible;
@@ -141,20 +156,20 @@ public partial class BattleHud : Control
 	public override void _Ready()
 	{
 		Current = this;
-		(_friendlyColor, _enemyColor) = (FriendlyColor, EnemyColor);
 		_cornerFrame = GetNode<Control>("MinimapArea/MinimapFrame");
 		_cornerMap = GetNode<MinimapView>("MinimapArea/MinimapFrame/Margin/Minimap");
 		_feed = GetNode<NotificationFeed>("Notifications");
 		_units = GetNode<UnitStrip>("Units");
 		_cornerFrame.ItemRectChanged += PlaceFeed;
+		_cornerMap.GuiInput += OnCornerMapInput;
 		_bigMap = GetNode<Control>("BigMap");
 		_bigMapView = GetNode<MinimapView>("BigMap/BigMapArea/BigMapFrame/Margin/Map");
 		_palette = GetNode<Control>("CommandPalette");
 		_paletteSlots = GetNode<HBoxContainer>("CommandPalette/Slots");
 		_slotNormal = SlotStyle(new Color(0.12f, 0.12f, 0.12f, 0.85f));
 		_slotHover = SlotStyle(new Color(0.25f, 0.25f, 0.25f, 0.9f));
-		_slotArmed = SlotStyle(new Color(FriendlyColor, 0.55f));
-		_slotArmedRed = SlotStyle(new Color(EnemyColor, 0.7f));
+		_slotArmed = SlotStyle(new Color(BlueColor, 0.55f));
+		_slotArmedRed = SlotStyle(new Color(RedColor, 0.7f));
 		_palette.Visible = false;
 	}
 
@@ -247,7 +262,7 @@ public partial class BattleHud : Control
 			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
 			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
 			MouseFilter = MouseFilterEnum.Ignore,
-			Modulate = !enabled ? dim : armed ? SelectedColor : FriendlyColor,
+			Modulate = !enabled ? dim : armed ? BlueColor.Lerp(Colors.White, SelectedLightness) : BlueColor,
 		};
 		icon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		const int pad = 8;
@@ -328,7 +343,6 @@ public partial class BattleHud : Control
 	/// <summary>
 	/// The local player's team; only its units are drawn on the minimap. A spectator may switch it
 	/// (Spectating): what the last team knew is forgotten, and what the new one knows already is no news.
-	/// Theirs are shown in the team's own colour, as there is no "ours".
 	/// </summary>
 	public void SetTeam(TeamMembership team)
 	{
@@ -339,9 +353,6 @@ public partial class BattleHud : Control
 		ForgetTeam();
 		_feed.Clear();
 		_quietUntil = Time.GetTicksMsec() + SWITCH_QUIET_MS;
-		FriendlyColor = Soldier.TeamColor(team);
-		// The marks don't say whose they are, so for red neither blue nor green would do.
-		EnemyColor = team == TeamMembership.RED ? SPECTATED_ENEMY : _enemyColor;
 	}
 
 	/// <summary>What we have seen and announced as the team we are.</summary>
@@ -369,7 +380,7 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>The colour of a blue or red waypoint.</summary>
-	public Color WaypointColor(bool red) => red ? EnemyColor : FriendlyColor;
+	public Color WaypointColor(bool red) => red ? RedColor : BlueColor;
 
 	private bool RemovePinOnGround(Vector2 screen)
 	{
@@ -394,6 +405,14 @@ public partial class BattleHud : Control
 		return false;
 	}
 
+	/// <summary>A click on the corner map, with either button, moves the camera to that spot; off the map's own area (the sea ring) it does nothing.</summary>
+	private void OnCornerMapInput(InputEvent @event)
+	{
+		if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click
+			&& PlayerInput.Current != null && _cornerMap.MapRect().HasPoint(click.Position))
+			PlayerInput.Current.LookAtRequest = _cornerMap.LocalToWorld(click.Position);
+	}
+
 	/// <summary>The map key: opens or closes the big map.</summary>
 	public void ToggleMap()
 	{
@@ -416,7 +435,6 @@ public partial class BattleHud : Control
 		SetMapOpen(false);
 		_team = null;
 		ForgetTeam();
-		(FriendlyColor, EnemyColor) = (_friendlyColor, _enemyColor);
 		_waypoints.Clear();
 		_markers.Clear();
 		_feed.Clear();
@@ -488,8 +506,8 @@ public partial class BattleHud : Control
 			var state = BaseCapture.Current.Of(i).State;
 			bool attacked = ours && state is BaseCapture.State.Capturing or BaseCapture.State.Held;
 			var color = state == BaseCapture.State.Captured ? DisabledColor
-				: attacked && Time.GetTicksMsec() / BASE_BLINK_MS % 2 == 0 ? EnemyColor
-				: ours ? FriendlyColor : EnemyColor;
+				: attacked && Time.GetTicksMsec() / BASE_BLINK_MS % 2 == 0 ? AlertColor
+				: TeamColor(b.Team);
 			_icons.Add(new MinimapView.MapIcon { Texture = FlagIcon, World = b.Position, Color = color, Alpha = 1f });
 		}
 
@@ -505,7 +523,7 @@ public partial class BattleHud : Control
 
 		foreach (var mark in Spotting.Current.MarksFor(_team.Value))
 		{
-			var icon = new MinimapView.MapIcon { World = mark.Position, Color = EnemyColor, MarkId = mark.Id };
+			var icon = new MinimapView.MapIcon { World = mark.Position, Color = TeamColor(mark.Team), MarkId = mark.Id };
 			switch (mark.State)
 			{
 				case Spotting.MarkState.Spotted:
@@ -523,7 +541,6 @@ public partial class BattleHud : Control
 				case Spotting.MarkState.Parked:
 					// Ours, empty: not selectable from the map (nobody in it to command).
 					icon.Texture = IconFor(mark.Kind);
-					icon.Color = FriendlyColor;
 					icon.Alpha = ParkedAlpha;
 					break;
 			}
@@ -535,7 +552,7 @@ public partial class BattleHud : Control
 			var icon = new MinimapView.MapIcon
 			{
 				World = new Vector2(entity.GlobalPosition.X, entity.GlobalPosition.Z),
-				Color = FriendlyColor,
+				Color = OwnColor,
 				Alpha = 1f,
 			};
 			if (entity is Soldier && entity.IsInState(TeamEntityStates.TERMINATED))
@@ -574,7 +591,7 @@ public partial class BattleHud : Control
 			{
 				Texture = PostIcon(post),
 				World = new Vector2(post.GlobalPosition.X, post.GlobalPosition.Z),
-				Color = IsPostSelected(post) ? SelectedColor : FriendlyColor,
+				Color = IsPostSelected(post) ? SelectedColor : OwnColor,
 				Alpha = 1f,
 				Entity = post,
 			});
@@ -609,14 +626,14 @@ public partial class BattleHud : Control
 				_killMarks.Add(mark.Id);
 				if (_announcedKills.Add(mark.Id) && !IsQuiet)
 					_feed.Push(SkullIcon, mark.Kind == Spotting.MarkKind.Soldier ? "Enemy soldier killed"
-						: $"Enemy {mark.Kind.ToString().ToLower()} destroyed", EnemyColor, mark.Position);
+						: $"Enemy {mark.Kind.ToString().ToLower()} destroyed", TeamColor(mark.Team), mark.Position);
 				continue;
 			}
 			if (mark.State is not (Spotting.MarkState.Spotted or Spotting.MarkState.Lost))
 				continue;
 			_marked.Add(mark.Id);
 			if (mark.State == Spotting.MarkState.Spotted && _announced.Add(mark.Id) && !IsQuiet)
-				_feed.Push(IconFor(mark.Kind), $"{mark.Kind} spotted", EnemyColor, mark.Position);
+				_feed.Push(IconFor(mark.Kind), $"{mark.Kind} spotted", TeamColor(mark.Team), mark.Position);
 		}
 		_announced.IntersectWith(_marked);
 		_announcedKills.IntersectWith(_killMarks);
@@ -659,7 +676,7 @@ public partial class BattleHud : Control
 			else if (entity.IsInState(TeamEntityStates.TERMINATED))
 			{
 				_ours.Remove(id);
-				_feed.Push(SkullIcon, $"{Spotting.KindOf(entity)} lost", FriendlyColor,
+				_feed.Push(SkullIcon, $"{Spotting.KindOf(entity)} lost", OwnColor,
 					new Vector2(entity.GlobalPosition.X, entity.GlobalPosition.Z));
 			}
 			else if (!entity.IsMemberOf(_team.Value) && !entity.IsMemberOf(TeamMembership.NEUTRAL))
@@ -678,7 +695,7 @@ public partial class BattleHud : Control
 			_overhead.Clear();
 			return;
 		}
-		_overhead.Update(OverheadIconsOf(_team.Value, map), FriendlyColor, SelectedColor);
+		_overhead.Update(OverheadIconsOf(_team.Value, map), OwnColor, SelectedColor);
 	}
 
 	/// <summary>
@@ -695,7 +712,7 @@ public partial class BattleHud : Control
 				yield return (entity, IconFor(kind.Value), BadgeFor(entity), null);
 		}
 		foreach (var post in _posts)
-			yield return (post, PostIcon(post), null, IsPostSelected(post) ? SelectedColor : FriendlyColor);
+			yield return (post, PostIcon(post), null, IsPostSelected(post) ? SelectedColor : OwnColor);
 		foreach (var node in GetTree().GetNodesInGroup(EntityGroup.GROUND_UNIT))
 		{
 			// Online one out of sight isn't here at all; offline it is only fogged.
@@ -703,7 +720,7 @@ public partial class BattleHud : Control
 				continue;
 			var holder = crate.FallingFor
 				?? (crate.Dragger is { } dragger && IsInstanceValid(dragger) ? dragger.Team : null);
-			Color? color = holder is not { } by ? CrateColor : by == team ? null : EnemyColor;
+			Color? color = holder is not { } by ? CrateColor : by == team ? null : TeamColor(by);
 			yield return (crate, OverheadIcons.CrateIcon(crate.Content), crate.FallingFor.HasValue ? ParachuteIcon : null, color);
 		}
 	}

@@ -189,7 +189,7 @@ public partial class SpectatorView : Control
 	}
 
 	public void OnOut(TeamMembership team) =>
-		_feed.Push(BattleHud.Current.SkullIcon, $"{team} is out", Soldier.TeamColor(team));
+		_feed.Push(BattleHud.Current.SkullIcon, $"{team} is out", BattleHud.Current.TeamColor(team));
 
 	public override void _Process(double delta)
 	{
