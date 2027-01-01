@@ -83,7 +83,7 @@ public partial class Spotting : Node
 		public readonly Dictionary<ulong, float> Heard = new();
 	}
 
-	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN };
+	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN, TeamMembership.YELLOW };
 
 	// Server / offline.
 	private readonly Dictionary<TeamMembership, TeamKnowledge> _knowledge = new();

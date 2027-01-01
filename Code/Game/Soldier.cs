@@ -291,6 +291,7 @@ public partial class Soldier : MovableTeamEntity
 		{
 			case TeamMembership.RED: color = Colors.Red; break;
 			case TeamMembership.GREEN: color = Colors.Green; break;
+			case TeamMembership.YELLOW: color = Colors.Yellow; break;
 			case TeamMembership.NEUTRAL: color = VillagerColor; break;
 			default:
 				// Off with what he wore before (a recruited villager).
@@ -315,6 +316,7 @@ public partial class Soldier : MovableTeamEntity
 	{
 		TeamMembership.RED => Colors.Red,
 		TeamMembership.GREEN => Colors.Green,
+		TeamMembership.YELLOW => Colors.Yellow,
 		_ => BlueTeamColor,
 	};
 

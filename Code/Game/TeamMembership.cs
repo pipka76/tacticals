@@ -5,5 +5,6 @@ public enum TeamMembership
     RED,
     BLUE,
     GREEN,
-    NEUTRAL
+    NEUTRAL,
+    YELLOW
 }

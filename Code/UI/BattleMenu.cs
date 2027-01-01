@@ -11,8 +11,8 @@ public partial class BattleMenu : Control, IGameMenu
 {
 	// A failed poll is retried; this many in a row means the battle is gone (e.g. the owner left).
 	private const int MAX_MISSED_POLLS = 3;
-	/// <summary>As the API has it (BattleRegistry.MAX_PLAYERS_WITH_BOTS): one team each.</summary>
-	private const int MAX_PLAYERS_WITH_BOTS = 3;
+	/// <summary>As the API has it (BattleRegistry.MAX_PLAYERS): one team each.</summary>
+	private const int MAX_PLAYERS = 4;
 
 	private Container _playersList;
 	private Control _playerTemplate;
@@ -83,7 +83,7 @@ public partial class BattleMenu : Control, IGameMenu
 		_you.Text = watching ? "You watch" : "You";
 		_watchButton.Text = watching ? "Play instead" : "Watch";
 		GetNode<Label>("Panel/VBox/Hint").Text = watching
-			? "Only bots play in this battle. It can start with two or three of them."
+			? "Only bots play in this battle. It can start with two to four of them."
 			: "Mark yourself ready. The battle's owner starts it once everyone is.";
 	}
 
@@ -172,7 +172,7 @@ public partial class BattleMenu : Control, IGameMenu
 		}
 
 		int fighters = battle.Peers.Count(p => !p.IsSpectator);
-		_addBotButton.Visible = battle.Owner == myId && fighters < MAX_PLAYERS_WITH_BOTS;
+		_addBotButton.Visible = battle.Owner == myId && fighters < MAX_PLAYERS;
 		// Whoever watches sees every side, so only while no other person is here.
 		_watchButton.Visible = battle.Owner == myId && battle.Peers.All(p => p.IsBot || p.Id == myId);
 		// Same rules the API enforces on battle/start.

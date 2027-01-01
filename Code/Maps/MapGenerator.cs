@@ -59,7 +59,8 @@ public class MapGenerator
         RegisterObstacles(map, mgr);
     }
 
-    public MapBlock[][] GenerateMap(FlowFieldManager mgr)
+    /// <param name="startPoints">Where the players start (<see cref="StartPoints"/>); the corners when null.</param>
+    public MapBlock[][] GenerateMap(FlowFieldManager mgr, IReadOnlyList<Vector2> startPoints = null)
     {
         MapBlock[][] mm = new MapBlock[_mapWidth][];
         for (int i = 0; i < _mapWidth; i++)
@@ -73,12 +74,15 @@ public class MapGenerator
         var heights = HeightmapGenerator.Generate(
             new Vector2I(_mapWidth * MapConstants.BIOMEHEATMAPSCALE, _mapHeight * MapConstants.BIOMEHEATMAPSCALE),
             (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE);
-        // Before the ground is laid: it levels its clearing.
-        var camp = Campsite.Place(heights, (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE, StartCorners(_mapWidth, _mapHeight));
+        // Before the ground is laid: the bases and the camp level theirs.
+        const float cellSize = (float)MapConstants.BLOCK_SIZE / MapConstants.BIOMEHEATMAPSCALE;
+        startPoints ??= StartPoints(_mapWidth, _mapHeight, 0);
+        foreach (var start in startPoints)
+            HeightmapGenerator.Level(heights, cellSize, start, BASE_FLAT_RADIUS, BASE_BLEND_RADIUS);
+        var camp = Campsite.Place(heights, cellSize, startPoints);
         InitUsingHeightmap(mm, heights);
         //var river = GenerateRiver();
         //river.Draw(mm);
-        GenerateBases(mm);
 
         //var forestMap = new Image();
         //forestMap.Load("res://Assets/UI/TreeMap.png");
@@ -92,7 +96,31 @@ public class MapGenerator
         return mm;
     }
 
-    /// <summary>Where the players start on a map of this many blocks: its corners, opposite ones first.</summary>
+    /// <summary>The ground is level this far round a start point (army, vehicles and capture zone), and blends into the hills by BASE_BLEND_RADIUS.</summary>
+    private const float BASE_FLAT_RADIUS = 45f;
+    private const float BASE_BLEND_RADIUS = 90f;
+
+    /// <summary>
+    /// Where <paramref name="players"/> players start on a map of this many blocks, SPAWN_INSET_BLOCKS in
+    /// from the edges. Three get an even triangle round the middle, one of them halfway along a random
+    /// side: all as far from the middle and from each other, nobody in a corner. Any other number (0: not
+    /// known) gets the corners, opposite ones first.
+    /// </summary>
+    public static Vector2[] StartPoints(int mapWidth, int mapHeight, int players)
+    {
+        if (players != 3)
+            return StartCorners(mapWidth, mapHeight);
+
+        var middle = new Vector2(mapWidth, mapHeight) * MapConstants.BLOCK_SIZE / 2f;
+        float radius = Mathf.Min(middle.X, middle.Y) - MapConstants.SPAWN_INSET_BLOCKS * MapConstants.BLOCK_SIZE;
+        float turn = Random.Shared.Next(4) * Mathf.Pi / 2f;
+        var points = new Vector2[players];
+        for (int i = 0; i < players; i++)
+            points[i] = middle + Vector2.FromAngle(turn + Mathf.Tau * i / players) * radius;
+        return points;
+    }
+
+    /// <summary>The start points in the corners of a map of this many blocks, opposite ones first.</summary>
     public static Vector2[] StartCorners(int mapWidth, int mapHeight)
     {
         float width = mapWidth * MapConstants.BLOCK_SIZE;
@@ -398,11 +426,6 @@ public class MapGenerator
         }
 
         return river;
-    }
-
-    private void GenerateBases(MapBlock[][] mm)
-    {
-        // TODO
     }
 
     private float GetRandomProb()

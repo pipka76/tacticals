@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using tacticals.Code.Maps.Generators;
 using static MapBlock;
 
 namespace tacticals.Code.Maps;
 
 /// <summary>
 /// The villagers' camp: tents round a campfire on a levelled clearing, at a random spot of a
-/// procedural map that is about as far from every start corner (<see cref="Place"/>). It travels with
+/// procedural map that is about as far from every start point (<see cref="Place"/>). It travels with
 /// the map as BiomeData (CAMPFIRE, TENT), so every peer builds the same one (<see cref="Create"/>).
 /// The villagers themselves are neutral soldiers the server spawns (Plains.SpawnVillagers) and
 /// VillagerRecruitment hands over.
@@ -18,7 +19,7 @@ namespace tacticals.Code.Maps;
 /// </summary>
 public partial class Campsite : Node3D
 {
-    /// <summary>The nearest start corner is at least this share of the furthest one's distance away: nobody has it at their doorstep.</summary>
+    /// <summary>The nearest start point is at least this share of the furthest one's distance away: nobody has it at their doorstep.</summary>
     private const float MIN_FAIRNESS = 0.7f;
     private const int PLACE_TRIES = 300;
     /// <summary>A spot whose ground varies by no more than this (metres) is level enough to take at once.</summary>
@@ -53,7 +54,7 @@ public partial class Campsite : Node3D
     /// cell of <paramref name="cellSize"/> metres). Of the spots tried, the first one level enough by
     /// itself, else the most level.
     /// </summary>
-    public static Vector2 Place(float[,] heights, float cellSize, IReadOnlyList<Vector2> startCorners)
+    public static Vector2 Place(float[,] heights, float cellSize, IReadOnlyList<Vector2> startPoints)
     {
         var size = new Vector2(heights.GetLength(0), heights.GetLength(1)) * cellSize;
         // The middle is as fair as it gets, should no random spot do.
@@ -62,11 +63,11 @@ public partial class Campsite : Node3D
         for (int i = 0; i < PLACE_TRIES && bestRelief > GOOD_RELIEF; i++)
         {
             var spot = new Vector2(Random.Shared.NextSingle(), Random.Shared.NextSingle()) * size;
-            if (startCorners.Min(c => c.DistanceTo(spot)) < MIN_FAIRNESS * startCorners.Max(c => c.DistanceTo(spot)))
+            if (startPoints.Min(c => c.DistanceTo(spot)) < MIN_FAIRNESS * startPoints.Max(c => c.DistanceTo(spot)))
                 continue;
 
             float min = float.PositiveInfinity, max = float.NegativeInfinity;
-            foreach (var (x, y, _) in CellsNear(heights, cellSize, spot, FLAT_RADIUS))
+            foreach (var (x, y, _) in HeightmapGenerator.CellsNear(heights, cellSize, spot, FLAT_RADIUS))
             {
                 min = Mathf.Min(min, heights[x, y]);
                 max = Mathf.Max(max, heights[x, y]);
@@ -78,31 +79,8 @@ public partial class Campsite : Node3D
             }
         }
 
-        Level(heights, cellSize, best);
+        HeightmapGenerator.Level(heights, cellSize, best, FLAT_RADIUS, BLEND_RADIUS);
         return best;
-    }
-
-    private static void Level(float[,] heights, float cellSize, Vector2 center)
-    {
-        float level = CellsNear(heights, cellSize, center, FLAT_RADIUS).Average(c => heights[c.X, c.Y]);
-        foreach (var (x, y, distance) in CellsNear(heights, cellSize, center, BLEND_RADIUS))
-            heights[x, y] = Mathf.Lerp(level, heights[x, y], Mathf.SmoothStep(FLAT_RADIUS, BLEND_RADIUS, distance));
-    }
-
-    /// <summary>The sample cells with their middle within <paramref name="radius"/> of <paramref name="center"/>, and how far it is.</summary>
-    private static IEnumerable<(int X, int Y, float Distance)> CellsNear(float[,] heights, float cellSize, Vector2 center, float radius)
-    {
-        int x0 = Math.Max(0, (int)((center.X - radius) / cellSize)), x1 = Math.Min(heights.GetLength(0) - 1, (int)((center.X + radius) / cellSize));
-        int y0 = Math.Max(0, (int)((center.Y - radius) / cellSize)), y1 = Math.Min(heights.GetLength(1) - 1, (int)((center.Y + radius) / cellSize));
-        for (int x = x0; x <= x1; x++)
-        {
-            for (int y = y0; y <= y1; y++)
-            {
-                float distance = center.DistanceTo(new Vector2(x + 0.5f, y + 0.5f) * cellSize);
-                if (distance <= radius)
-                    yield return (x, y, distance);
-            }
-        }
     }
 
     /// <summary>Clears the trees round <paramref name="center"/> and puts the fire and the tents on the map.</summary>

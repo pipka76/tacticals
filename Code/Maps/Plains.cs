@@ -205,13 +205,6 @@ public partial class Plains : Node3D, IGameMap
 		};
 	}
 
-	/// <summary>A map corner per slot - opposite corners first - on ground units can stand on.</summary>
-	public Vector2 SpawnPoint(int index)
-	{
-		var corners = MapGenerator.StartCorners(_map.Length, _map[0].Length);
-		return NearestPassable(corners[index % corners.Length]);
-	}
-
 	/// <summary>Nearest cell ground units can stand on, not counting rivers (passable, but down in the riverbed).</summary>
 	public Vector2 NearestPassable(Vector2 point)
 	{

@@ -323,7 +323,7 @@ public partial class Spectating : Node
 		int speed = Array.IndexOf(SPEEDS, Speed);
 		switch (key.PhysicalKeycode)
 		{
-			case Key.Key1 or Key.Key2 or Key.Key3:
+			case Key.Key1 or Key.Key2 or Key.Key3 or Key.Key4:
 				var teams = _view.Teams;
 				int index = (int)(key.PhysicalKeycode - Key.Key1);
 				if (index < teams.Count)

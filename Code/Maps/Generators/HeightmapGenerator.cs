@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace tacticals.Code.Maps.Generators;
@@ -64,5 +66,32 @@ public static class HeightmapGenerator
         }
 
         return heights;
+    }
+
+    /// <summary>
+    /// Makes the ground level (at its average) within <paramref name="flatRadius"/> metres of
+    /// <paramref name="center"/>, blending into the hills by <paramref name="blendRadius"/>.
+    /// </summary>
+    public static void Level(float[,] heights, float cellSize, Vector2 center, float flatRadius, float blendRadius)
+    {
+        float level = CellsNear(heights, cellSize, center, flatRadius).Average(c => heights[c.X, c.Y]);
+        foreach (var (x, y, distance) in CellsNear(heights, cellSize, center, blendRadius))
+            heights[x, y] = Mathf.Lerp(level, heights[x, y], Mathf.SmoothStep(flatRadius, blendRadius, distance));
+    }
+
+    /// <summary>The sample cells with their middle within <paramref name="radius"/> of <paramref name="center"/>, and how far it is.</summary>
+    public static IEnumerable<(int X, int Y, float Distance)> CellsNear(float[,] heights, float cellSize, Vector2 center, float radius)
+    {
+        int x0 = Math.Max(0, (int)((center.X - radius) / cellSize)), x1 = Math.Min(heights.GetLength(0) - 1, (int)((center.X + radius) / cellSize));
+        int y0 = Math.Max(0, (int)((center.Y - radius) / cellSize)), y1 = Math.Min(heights.GetLength(1) - 1, (int)((center.Y + radius) / cellSize));
+        for (int x = x0; x <= x1; x++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                float distance = center.DistanceTo(new Vector2(x + 0.5f, y + 0.5f) * cellSize);
+                if (distance <= radius)
+                    yield return (x, y, distance);
+            }
+        }
     }
 }

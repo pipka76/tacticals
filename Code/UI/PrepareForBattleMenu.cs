@@ -93,7 +93,7 @@ public partial class PrepareForBattleMenu : Control, IGameMenu
 	{
 		Main3d.Current.HideMenus();
 		var level = (Plains)Main3d.Current.StartGame(DEMO_MAP_SCENE, _demoMap);
-		var spawn = level.SpawnPoint(0);
+		var spawn = level.NearestPassable(MapGenerator.StartCorners(DEMO_MAP_SIZE, DEMO_MAP_SIZE)[0]);
 		var session = Main3d.Current.Session;
 		session.DemoArmyPicked = true;
 		level.SpawnPlayer(spawn);

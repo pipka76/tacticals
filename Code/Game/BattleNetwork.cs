@@ -18,7 +18,7 @@ using tacticals_api_server.Domain;
 /// Server (StartHosting, headless): generates the battle's map once, builds the level from it
 /// (it simulates every unit) and sends the map to every verified player as they connect. It
 /// collects each player's army (SubmitDeploy). Once every player has deployed, it gives each one
-/// a slot (team + start corner), spawns the armies through the level's MultiplayerSpawner and
+/// a slot (team + start point), spawns the armies through the level's MultiplayerSpawner and
 /// tells each player to begin. A player's client builds the level and answers LevelReady; only
 /// then do the units become visible to that player (synchronizer visibility), so spawns never
 /// reach a client before the level they go into exists.
@@ -34,6 +34,8 @@ public partial class BattleNetwork : Node
 	/// <summary>Smaller than this the bases (MapConstants.SPAWN_INSET_BLOCKS in from the edges) get too close together.</summary>
 	private const int MIN_MAP_SIZE = 40;
 	private const int MAX_MAP_SIZE = 100;
+	/// <summary>How many will play: the map is made, bases and all, before anyone connects (MapGenerator.StartPoints). The API passes it.</summary>
+	private const string PLAYERS_ARG = "--players=";
 	private const string BOTS_ARG = "--bots=";
 	/// <summary>Started by hand: the battle waits for someone to watch it (Spectating).</summary>
 	private const string WAIT_SPECTATOR_ARG = "--wait-spectator";
@@ -50,7 +52,7 @@ public partial class BattleNetwork : Node
 	/// <summary>Frames of the new level a client gets through before it says it is ready.</summary>
 	private const int LEVEL_READY_FRAMES = 3;
 
-	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN };
+	private static readonly TeamMembership[] Teams = { TeamMembership.BLUE, TeamMembership.RED, TeamMembership.GREEN, TeamMembership.YELLOW };
 
 	public static BattleNetwork Current { get; internal set; }
 
@@ -78,6 +80,7 @@ public partial class BattleNetwork : Node
 
 	// Server state.
 	private MapBlock[][] _hostMap;
+	private Vector2[] _startPoints;
 	private byte[] _packedMap;
 	// Profiles in the battle, from the API; null when started by hand (wait for whoever is connected).
 	private HashSet<Guid> _expectedPlayers;
@@ -131,9 +134,11 @@ public partial class BattleNetwork : Node
 	public void StartHosting()
 	{
 		int size = HostMapSize();
-		_hostMap = new MapGenerator(size, size).GenerateMap(new FlowFieldManager());
+		int players = HostPlayerCount();
+		_startPoints = MapGenerator.StartPoints(size, size, players);
+		_hostMap = new MapGenerator(size, size).GenerateMap(new FlowFieldManager(), _startPoints);
 		_packedMap = MapGenerator.Pack(_hostMap);
-		GD.Print($"BattleNetwork: map generated ({size}x{size} blocks, {_packedMap.Length / 1024} KiB packed)");
+		GD.Print($"BattleNetwork: map generated ({size}x{size} blocks, {(players > 0 ? $"{players} players" : "players not known")}, {_packedMap.Length / 1024} KiB packed)");
 
 		// Deferred: we are inside Main3d._Ready. Still runs before Main3d's deferred StartServer,
 		// so the level is up before the first player can connect.
@@ -151,6 +156,25 @@ public partial class BattleNetwork : Node
 		return int.TryParse(arg?.Substring(MAP_SIZE_ARG.Length), out int size)
 			? Math.Clamp(size, MIN_MAP_SIZE, MAX_MAP_SIZE)
 			: MAP_SIZE;
+	}
+
+	/// <summary>How many the battle is for, from --players= or else --bots= (one alone waits for a player); 0 if neither says.</summary>
+	private static int HostPlayerCount()
+	{
+		int ofArg(string name) =>
+			int.TryParse(OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(name))?.Substring(name.Length), out int n) ? n : 0;
+		int players = ofArg(PLAYERS_ARG), bots = ofArg(BOTS_ARG);
+		return players > 0 ? players : bots > 0 ? Math.Clamp(bots, 2, Teams.Length) : 0;
+	}
+
+	/// <summary>Where slot <paramref name="index"/> starts. One more than the map was made for gets the corner furthest from everyone.</summary>
+	private Vector2 StartPointOf(int index)
+	{
+		if (index < _startPoints.Length)
+			return _startPoints[index];
+		GD.PrintErr($"BattleNetwork: the map was made for {_startPoints.Length} players, this is player {index + 1}");
+		return MapGenerator.StartCorners(_hostMap.Length, _hostMap[0].Length)
+			.MaxBy(corner => _hostBases.Min(b => b.Position.DistanceTo(corner)));
 	}
 
 	/// <summary>A server started by hand gets its bots from --bots=N; two or more play without waiting for anyone.</summary>
@@ -479,7 +503,7 @@ public partial class BattleNetwork : Node
 			Peer = peer,
 			Profile = profile,
 			Team = Teams[index % Teams.Length],
-			Spawn = level.SpawnPoint(index),
+			Spawn = level.NearestPassable(StartPointOf(index)),
 		};
 		_hostBases.Add(new TeamBase(slot.Team, level.BaseFlagPoint(slot.Spawn)));
 		if (profile.HasValue)
