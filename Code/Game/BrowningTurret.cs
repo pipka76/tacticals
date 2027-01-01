@@ -68,13 +68,18 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     private const float ROUND_INTERVAL = 0.15f;
     /// <summary>Seconds after a burst before the next one may open.</summary>
     private const float COOLDOWN = 10f;
-    /// <summary>Wider than a rifle's - a burst walks around the target.</summary>
-    private const float SHOT_SPREAD = 2f;
+    /// <summary>
+    /// Half the angle of the cone its rounds fall in: tighter than a rifle's, since it stands on a mount. At
+    /// 100 m that is 1.4 m round the target, so most bursts hit a man in the open.
+    /// </summary>
+    private const float SHOT_SPREAD = 0.8f;
     private const int DAMAGE = 20;
     /// <summary>How far away its fire is heard, which gives the gunner away (Spotting.OnShot).</summary>
     private const float HEARD_RANGE = 150f;
     /// <summary>Same as everyone's: aim this far above a unit's feet.</summary>
     private const float AIM_HEIGHT = 1.2f;
+    /// <summary>The middle of a standing man's body. Aimed any higher, half the rounds go over him.</summary>
+    private const float BODY_HEIGHT = 0.75f;
     /// <summary>Placeholder until the gun has a sound of its own - see the library entry.</summary>
     private const string SHOT_SOUND = "mg_shot";
     private const string FEED_ANIMATION = "Shooting";
@@ -99,6 +104,8 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     private bool _opened;
 
     private TeamEntity _target;
+    /// <summary>The target is a man whose body is in the open, so that is where the gun aims; else at what shows over his cover.</summary>
+    private bool _aimsAtBody;
 
     /// <summary>A teammate's spotted enemy the gun swings towards while it has no target of its own.</summary>
 
@@ -341,6 +348,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             _awareT = AWARE_CHECK_INTERVAL;
             if (!IsValidTarget(_target))
                 _target = FindTarget();
+            _aimsAtBody = _target is Soldier && InSight(_target, BODY_HEIGHT);
             // Nothing in its own sight: a teammate's spotted enemy in reach still swings the gun
             // round - the gunner can't know it is hidden from him - though he only fires at a target.
             _alertTarget = _target == null && !HoldFire
@@ -479,12 +487,14 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     /// In range and in sight from the muzzle, whatever the arc. Someone hidden inside something
     /// (a heli's crew in their seats) is never a target of his own: the gun aims at what he is in.
     /// </summary>
-    private bool InSight(TeamEntity target)
+    private bool InSight(TeamEntity target) => InSight(target, AimHeightOf(target));
+
+    private bool InSight(TeamEntity target, float height)
     {
         if (Gunner == null || !target.IsVisibleInTree())
             return false;
 
-        var aim = target.GlobalPosition + Vector3.Up * AimHeightOf(target);
+        var aim = target.GlobalPosition + Vector3.Up * height;
         var muzzle = Muzzle;
         if (muzzle.DistanceTo(aim) > RANGE)
             return false;
@@ -584,7 +594,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     /// </summary>
     private Vector3 LeadPoint(TeamEntity target)
     {
-        var aim = target.GlobalPosition + Vector3.Up * AimHeightOf(target);
+        var aim = target.GlobalPosition + Vector3.Up * (_aimsAtBody ? BODY_HEIGHT : AimHeightOf(target));
         var muzzle = Muzzle;
         var meet = aim;
         float t = 0f;
