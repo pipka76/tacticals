@@ -91,15 +91,15 @@ public partial class Tank : MovableTeamEntity, IPassengers
     private const float MUZZLE_HEIGHT = 2f;
 
     // What the crew sees (Spotting): a narrow cone always off the nose (the driver/gunner), and a
-    // wider, longer one where the commander is looking - only with the full crew of CrewSize aboard.
+    // longer one where the commander is looking - only with the full crew of CrewSize aboard.
     private const float FORWARD_RANGE = 70f;
     private const float FORWARD_FOV = 30f;
-    public const float SCAN_RANGE = 100f;
-    public const float SCAN_FOV = 60f;
+    public const float SCAN_RANGE = 110f;
+    public const float SCAN_FOV = 30f;
 
     // The commander looks about like a person: a while looking ahead, then a round of the hull in
     // head turns of SCAN_STEP, holding each look a moment, then ahead again.
-    private const float SCAN_STEP = 60f;          // deg per head turn (one cone width: no gaps)
+    private const float SCAN_STEP = 30f;          // deg per head turn (one cone width: no gaps)
     private const float SCAN_TURN_SPEED = 45f;    // deg per second while turning his head
     private const float SCAN_HOLD_MIN = 1.5f, SCAN_HOLD_MAX = 3f;   // seconds per look
     private const float SCAN_REST_MIN = 10f, SCAN_REST_MAX = 20f;   // seconds looking ahead between rounds

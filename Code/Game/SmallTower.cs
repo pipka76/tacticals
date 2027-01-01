@@ -52,8 +52,6 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
     /// would overlap.
     /// </summary>
     private const float WINDOW_LEAN = 0.4f;
-    /// <summary>Same as a soldier on foot - the cover is advantage enough.</summary>
-    private const float AWARE_RADIUS = 50f;
     private const float AWARE_CHECK_INTERVAL = 0.2f;
     /// <summary>Same as a soldier on foot.</summary>
     private const float ATTACK_INTERVAL = 3.0f;
@@ -219,7 +217,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         var frame = PlacedFrame.Basis.Orthonormalized();
         var exclude = new Godot.Collections.Array<Rid> { Occupant.GetRid() };
         foreach (var window in WINDOWS)
-            GameDebug.Current.RegisterSight(space, WindowEye(window), frame * window, WINDOW_HALF_ARC * 2f, AWARE_RADIUS, exclude);
+            GameDebug.Current.RegisterSight(space, WindowEye(window), frame * window, WINDOW_HALF_ARC * 2f, Soldier.SIGHT_RANGE, exclude);
     }
 
     public void AddProgress(float amount)
@@ -362,7 +360,8 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
         if (target.IsMemberOf(TeamMembership.NEUTRAL) || target.IsMemberOf(_teamMembership))
             return false;
 
-        return Sees(target);
+        // He sees further than he shoots.
+        return Eye.DistanceTo(target.RifleAimPoint) <= Soldier.RIFLE_RANGE && Sees(target);
     }
 
     public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
@@ -370,7 +369,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
 
     public IEnumerable<TeamEntity> Watchers { get { if (Occupant != null) yield return Occupant; } }
 
-    /// <summary>What the occupant makes out through a slit: within AWARE_RADIUS of the cabin, in a window's arc, in sight.</summary>
+    /// <summary>What the occupant makes out through a slit: within a soldier's SIGHT_RANGE of the cabin, in a window's arc, in sight.</summary>
     public bool Sees(TeamEntity target)
     {
         if (Occupant == null || target == this || target == Occupant)
@@ -378,7 +377,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
 
         var aim = target.RifleAimPoint;
         var eye = Eye;
-        if (eye.DistanceTo(aim) > AWARE_RADIUS)
+        if (eye.DistanceTo(aim) > Soldier.SIGHT_RANGE)
             return false;
 
         return TrySightThroughWindow(target, aim, out _);
@@ -387,7 +386,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
     /// <summary>A spot on the ground, looked at through a slit: in range, in a window's arc, no environment in the way.</summary>
     public bool SeesPoint(Vector3 point)
     {
-        if (Occupant == null || Eye.DistanceTo(point) > AWARE_RADIUS)
+        if (Occupant == null || Eye.DistanceTo(point) > Soldier.SIGHT_RANGE)
             return false;
 
         var exclude = new Godot.Collections.Array<Rid> { Occupant.GetRid() };
@@ -401,7 +400,7 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
     {
         var frame = PlacedFrame.Basis.Orthonormalized();
         foreach (var window in WINDOWS)
-            into.Add(new SightCone(WindowEye(window), frame * window, WINDOW_HALF_ARC * 2f, AWARE_RADIUS));
+            into.Add(new SightCone(WindowEye(window), frame * window, WINDOW_HALF_ARC * 2f, Soldier.SIGHT_RANGE));
     }
 
     /// <summary>The slits whose arc <paramref name="point"/> is in.</summary>
@@ -448,8 +447,8 @@ public partial class SmallTower : TeamEntity, IBuildable, IPassengers, ILookout,
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, Eye, AWARE_RADIUS, e => !e.IsFlying && e != this && e != Occupant && IsValidTarget(e))
-            ?? Sight.FindNearest(this, Eye, AWARE_RADIUS, e => e.IsFlying && IsValidTarget(e));
+        return Sight.FindNearest(this, Eye, Soldier.RIFLE_RANGE, e => !e.IsFlying && e != this && e != Occupant && IsValidTarget(e))
+            ?? Sight.FindNearest(this, Eye, Soldier.RIFLE_RANGE, e => e.IsFlying && IsValidTarget(e));
     }
 
     /// <summary>

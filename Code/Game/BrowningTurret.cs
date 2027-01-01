@@ -35,10 +35,10 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
 
     private const int CAPACITY = 1;
 
-    /// <summary>How far it engages anything on the ground, measured from the muzzle.</summary>
-    private const float RANGE = 80f;
-    /// <summary>How far it engages aircraft (EntityGroup.AIR_UNIT): a heli at flight level, about 145 m out across the ground.</summary>
-    private const float AIR_RANGE = 150f;
+    /// <summary>How far it engages anything, on the ground or in the air, measured from the muzzle.</summary>
+    private const float RANGE = 120f;
+    /// <summary>How far the gunner makes out enemies himself. Beyond it, out to RANGE, his team has to be spotting the target.</summary>
+    private const float SIGHT_RANGE = 110f;
     /// <summary>
     /// The barrel's elevation limits, in degrees above the stand's level. It never fires near
     /// straight up: a heli overhead has to be some way off (at flight level, about 23 m out across
@@ -49,7 +49,15 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     /// <summary>Where on a heli it aims: the middle of the cabin, above its skids.</summary>
     private const float HELI_AIM_HEIGHT = 1.9f;
     /// <summary>How far either side of the barrel the gunner spots new targets, in degrees.</summary>
-    private const float SPOT_HALF_ARC = 60f;
+    private const float SPOT_HALF_ARC = 15f;
+    /// <summary>With nothing to aim at he searches the ground so far either side of where the turret was placed to face, in degrees.</summary>
+    private const float SWEEP_HALF_ARC = 60f;
+    /// <summary>How fast, in degrees per second: slowly, looking carefully.</summary>
+    private const float SWEEP_SPEED = 8f;
+    /// <summary>Seconds he looks at either end before he turns back.</summary>
+    private const float SWEEP_HOLD = 2f;
+    /// <summary>Seconds he keeps looking where the last target or spotted enemy was before he goes back to searching.</summary>
+    private const float SWEEP_RESUME = 5f;
     private const float AWARE_CHECK_INTERVAL = 0.2f;
     /// <summary>Traverse speed in degrees per second. A target behind it takes two seconds to face.</summary>
     private const float TURN_SPEED = 90f;
@@ -109,6 +117,9 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     private Vector3 _trackedAt;
     private Vector3 _trackedVelocity;
     private double _awareT;
+    /// <summary>Which end of the sweep he is turning to: 1 left, -1 right.</summary>
+    private int _sweepSide = 1;
+    private double _sweepWait;
     /// <summary>Rounds still to go in the burst being fired; 0 when not firing.</summary>
     private int _roundsLeft;
     private double _roundT;
@@ -312,14 +323,14 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         }
     }
 
-    /// <summary>The gunner's view: the spotting arc off the barrel, as far as the gun reaches.</summary>
+    /// <summary>The gunner's view: the spotting arc off the barrel, out to SIGHT_RANGE.</summary>
     private void ReportDebug()
     {
         if (GameDebug.Current == null || !GameDebug.Current.IsEnabled)
             return;
 
         var exclude = new Godot.Collections.Array<Rid>(_selfRids) { Gunner.GetRid() };
-        GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, Muzzle, GunForward, SPOT_HALF_ARC * 2f, RANGE, exclude);
+        GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, Muzzle, GunForward, SPOT_HALF_ARC * 2f, SIGHT_RANGE, exclude);
     }
 
     private void HandleGunnery(double delta)
@@ -333,7 +344,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             // Nothing in its own sight: a teammate's spotted enemy in reach still swings the gun
             // round - the gunner can't know it is hidden from him - though he only fires at a target.
             _alertTarget = _target == null && !HoldFire
-                ? Spotting.Current?.NearestSpotted(_teamMembership, Muzzle, e => (IsAircraft(e) ? AIR_RANGE : RANGE) + Spotting.AlertMargin)
+                ? Spotting.Current?.NearestSpotted(_teamMembership, Muzzle, _ => RANGE + Spotting.AlertMargin)
                 : null;
             if (_target != null || HoldFire)
                 _alertSpot = null;
@@ -345,14 +356,21 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
             Track(_target, delta);
             lead = LeadPoint(_target);
             TraverseTowards(lead.Value, delta);
+            _sweepWait = SWEEP_RESUME;
         }
         else
         {
             bool spotted = _alertTarget != null && GodotObject.IsInstanceValid(_alertTarget);
             if (spotted)
                 _alertSpot = _alertTarget.GlobalPosition + Vector3.Up * 1.2f;
-            if (_alertSpot is Vector3 spot && TraverseTowards(spot, delta) && !spotted)
-                _alertSpot = null;
+            if (_alertSpot is Vector3 spot)
+            {
+                if (TraverseTowards(spot, delta) && !spotted)
+                    _alertSpot = null;
+                _sweepWait = SWEEP_RESUME;
+            }
+            else if (_roundsLeft == 0)
+                Sweep(delta);
         }
 
         // A burst always runs out, target or not - it is only the aim that follows the target.
@@ -380,6 +398,26 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         _roundT = 0.0;
     }
 
+    /// <summary>Nothing to aim at: the gun goes slowly from one side to the other and back, levelled, the gunner's narrow view with it.</summary>
+    private void Sweep(double delta)
+    {
+        if (_gun == null)
+            return;
+        _sweepWait -= delta;
+        if (_sweepWait > 0.0)
+            return;
+
+        float step = Mathf.DegToRad(SWEEP_SPEED) * (float)delta;
+        float end = Mathf.DegToRad(SWEEP_HALF_ARC) * _sweepSide;
+        float yaw = Mathf.RotateToward(_gun.Rotation.Y, end, step);
+        PointGun(yaw, Mathf.MoveToward(_pitch, 0f, step));
+        if (Mathf.Abs(Mathf.AngleDifference(yaw, end)) < 0.001f)
+        {
+            _sweepSide = -_sweepSide;
+            _sweepWait = SWEEP_HOLD;
+        }
+    }
+
     /// <summary>Nobody at the gun: it stops mid-burst and forgets what it was aiming at. The cooldown runs on.</summary>
     private void CeaseFire()
     {
@@ -398,9 +436,9 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, Muzzle, AIR_RANGE, e =>
+        return Sight.FindNearest(this, Muzzle, RANGE, e =>
             e != this && e != Gunner
-            && (InArc(e.GlobalPosition) || (Spotting.Current?.IsSpotted(_teamMembership, e) ?? false))
+            && (InView(e) || (Spotting.Current?.IsSpotted(_teamMembership, e) ?? false))
             && IsValidTarget(e));
     }
 
@@ -435,8 +473,6 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
         return pitch >= MIN_PITCH && pitch <= MAX_PITCH;
     }
 
-    private static bool IsAircraft(TeamEntity target) => target.IsInGroup(EntityGroup.AIR_UNIT);
-
     private static float AimHeightOf(TeamEntity target) => target is Heli ? HELI_AIM_HEIGHT : AIM_HEIGHT;
 
     /// <summary>
@@ -450,7 +486,7 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
 
         var aim = target.GlobalPosition + Vector3.Up * AimHeightOf(target);
         var muzzle = Muzzle;
-        if (muzzle.DistanceTo(aim) > (IsAircraft(target) ? AIR_RANGE : RANGE))
+        if (muzzle.DistanceTo(aim) > RANGE)
             return false;
 
         var exclude = new Godot.Collections.Array<Rid>(_selfRids) { Gunner.GetRid() };
@@ -459,24 +495,29 @@ public partial class BrowningTurret : TeamEntity, IBuildable, IPassengers, ILook
 
     private bool InArc(Vector3 worldPos) => Mathf.Abs(Mathf.RadToDeg(YawOffTo(worldPos))) <= SPOT_HALF_ARC;
 
+    /// <summary>In the gunner's own view, as far as he makes anything out. Line of sight is InSight's to check.</summary>
+    private bool InView(TeamEntity target) =>
+        InArc(target.GlobalPosition)
+        && Muzzle.DistanceTo(target.GlobalPosition + Vector3.Up * AimHeightOf(target)) <= SIGHT_RANGE;
+
     public bool IsWatching => IsComplete && !IsInState(TeamEntityStates.TERMINATED)
         && Gunner is { } g && GodotObject.IsInstanceValid(g) && !g.IsInState(TeamEntityStates.TERMINATED);
 
     public IEnumerable<TeamEntity> Watchers { get { if (Gunner != null) yield return Gunner; } }
 
-    /// <summary>What the gunner makes out: the spotting arc off the barrel, as far as the gun reaches.</summary>
+    /// <summary>What the gunner makes out: the spotting arc off the barrel, out to SIGHT_RANGE.</summary>
     public bool Sees(TeamEntity target) =>
-        target != this && target != Gunner && InArc(target.GlobalPosition) && InSight(target);
+        target != this && target != Gunner && InView(target) && InSight(target);
 
     /// <summary>A spot on the ground in the arc and in range, with no environment in the way.</summary>
     public void AddSightCones(List<SightCone> into)
     {
-        into.Add(new SightCone(Muzzle, GunForward, SPOT_HALF_ARC * 2f, RANGE));
+        into.Add(new SightCone(Muzzle, GunForward, SPOT_HALF_ARC * 2f, SIGHT_RANGE));
     }
 
     public bool SeesPoint(Vector3 point)
     {
-        if (Gunner == null || !InArc(point) || Muzzle.DistanceTo(point) > RANGE)
+        if (Gunner == null || !InArc(point) || Muzzle.DistanceTo(point) > SIGHT_RANGE)
             return false;
         var exclude = new Godot.Collections.Array<Rid>(_selfRids) { Gunner.GetRid() };
         return Sight.CanSeePoint(this, Muzzle, point, exclude);

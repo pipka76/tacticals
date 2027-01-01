@@ -21,12 +21,15 @@ public partial class Soldier : MovableTeamEntity
 	private RayCast3D _rayCast;
 	private AnimationPlayer _animPlayer;
 	private SoundHandle? _sfxSound;
-	private const float AWARE_RADIUS = 50f;
+	/// <summary>How far he makes out enemies with his own eyes, in the SOLDIER_FOV cone - from a tower or a trench too.</summary>
+	public const float SIGHT_RANGE = 70f;
+	/// <summary>How far he fires his rifle - from a tower or a trench too. Less than he sees.</summary>
+	public const float RIFLE_RANGE = 50f;
 	/// <summary>
 	/// Alert radius: an enemy someone of his team is spotting right now (a live Spotted mark, not a Lost one) this close makes him turn
 	/// to face it (idle: he turns; on patrol: he walks on, looking that way), so his own SOLDIER_FOV cone gets to check whether he can shoot it.
 	/// </summary>
-	private const float ALERT_RADIUS = AWARE_RADIUS + Spotting.AlertMargin;
+	private const float ALERT_RADIUS = RIFLE_RANGE + Spotting.AlertMargin;
 	private Vector2? _alertAt;
 	/// <summary>How long he keeps looking where that enemy was once nobody spots it any more, seconds (a shot heard is spotted only for a moment).</summary>
 	private const float ALERT_HOLD = 2f;
@@ -35,7 +38,14 @@ public partial class Soldier : MovableTeamEntity
 	private ulong _alertFrame;
 	private const float AWARE_CHECK_INTERVAL = 0.2f;
 	private const float LOOKOUT_INTERVAL = 15f;
-	private const float LOOKOUT_DURATION = 8f;
+	/// <summary>One look around, 90 degrees to either side and back, seconds.</summary>
+	private const float LOOKOUT_DURATION = 16f;
+	/// <summary>The same through binoculars on a Spot order: slowly, searching the ground.</summary>
+	private const float SPOT_LOOKOUT_DURATION = 45f;
+	/// <summary>How fast he turns to an enemy his team spots, degrees per second.</summary>
+	private const float ALERT_TURN_SPEED = 90f;
+	/// <summary>How fast he turns to where a Spot order sends his binoculars, degrees per second.</summary>
+	private const float SPOT_TURN_SPEED = 30f;
 	private double _awareT = 0.0;
 	private TeamEntity _enemyTarget;
 	private const float ATTACK_INTERVAL = 3.0f;
@@ -60,7 +70,7 @@ public partial class Soldier : MovableTeamEntity
 	private const float GRENADE_SCATTER = 0.05f;
 	private const float GRENADE_MIN_SCATTER = 1f;
 	private bool _hasGrenade;
-	/// <summary>How far he fires a rocket, m. He sees to AWARE_RADIUS himself; beyond it someone of his team has to be spotting the target.</summary>
+	/// <summary>How far he fires a rocket, m. He sees to SIGHT_RANGE himself; beyond it someone of his team has to be spotting the target.</summary>
 	public const float ROCKET_RANGE = 120f;
 	/// <summary>Slow enough that a heli (10 m/s) can turn out of its way from afar: it doesn't home in.</summary>
 	private const float ROCKET_SPEED = 50f;
@@ -107,6 +117,7 @@ public partial class Soldier : MovableTeamEntity
 		set => _eyeAngle = value;
 	}
 	private double _lookoutT = 0.0;
+	/// <summary>Seconds into the look around.</summary>
 	private double _lookoutD = 0.0;
 	/// <summary>Build progress one soldier adds per second - a lone soldier puts up a tower in 20s.</summary>
 	private const float BUILD_RATE = 1f / 20f;
@@ -118,7 +129,7 @@ public partial class Soldier : MovableTeamEntity
 	private Crate _armCrate;
 	private double _armT;
 	/// <summary>How far he makes out enemies through his binoculars on a Spot order, for the minimap (Spotting).</summary>
-	public const float SPOT_RANGE = 75f;
+	public const float SPOT_RANGE = 110f;
 	/// <summary>Total angle of the binoculars' view, degrees.</summary>
 	public const float SPOT_FOV = 30f;
 	/// <summary>Where he looks while spotting.</summary>
@@ -442,12 +453,14 @@ public partial class Soldier : MovableTeamEntity
 		// A spotted enemy near: he keeps walking but looks that way (over his shoulder if need be).
 		if (_alertAt is Vector2 alert)
 		{
+			float eyes = (float)_eyeAngle;
 			ResetLookout();
 			float yaw = Mathf.Atan2(-(alert.X - GlobalPosition.X), -(alert.Y - GlobalPosition.Z));
-			_eyeAngle = Mathf.AngleDifference(GlobalRotation.Y, yaw);
+			float wanted = Mathf.AngleDifference(GlobalRotation.Y, yaw);
+			_eyeAngle = Mathf.RotateToward(eyes, wanted, Mathf.DegToRad(ALERT_TURN_SPEED) * (float)delta);
 		}
 		else
-			HandleLookout(delta, 8, 5);
+			HandleLookout(delta, LOOKOUT_DURATION, 5);
 
 		if (CheckForEnemies(delta))
 		{
@@ -462,19 +475,32 @@ public partial class Soldier : MovableTeamEntity
         _lookoutT -= delta;
         if (_lookoutT <= 0.0)
         {
-            _lookoutD -= delta;
+            _lookoutD += delta;
 
-            double t = 1.0 - (_lookoutD / duration); // 0.0 → 1.0 over the duration
+            double t = _lookoutD / duration; // 0.0 → 1.0 over the duration
             _eyeAngle = (Math.PI / 2) * Math.Sin(2 * Math.PI * t);
 
-            if (_lookoutD <= 0.0)
+            if (_lookoutD >= duration)
             {
-                _lookoutD = duration;
+                _lookoutD = 0.0;
                 _lookoutT = interval;
                 _eyeAngle = 0.0;
             }
         }
     }
+
+	/// <summary>Turns his body towards <paramref name="location"/> at <paramref name="speed"/> degrees per second (RotateTowards does it at once). True once he faces it.</summary>
+	private bool TurnTowards(Vector3 location, float speed, double delta)
+	{
+		var to = location - GlobalPosition;
+		to.Y = 0;
+		if (to.LengthSquared() < 0.0001f)
+			return true;
+		float wanted = Mathf.Atan2(-to.X, -to.Z);
+		float yaw = Mathf.RotateToward(Rotation.Y, wanted, Mathf.DegToRad(speed) * (float)delta);
+		Rotation = new Vector3(0, yaw, 0);
+		return Mathf.Abs(Mathf.AngleDifference(yaw, wanted)) < 0.01f;
+	}
 
     private void HandleAttack(double delta)
 	{
@@ -496,7 +522,7 @@ public partial class Soldier : MovableTeamEntity
 
 		// A heli overhead only keeps him busy while there is nobody else.
 		if (_enemyTarget != null && GodotObject.IsInstanceValid(_enemyTarget) && _enemyTarget.IsFlying && !NetRocket
-			&& FindVisibleEnemy(AWARE_RADIUS) is TeamEntity other)
+			&& FindVisibleEnemy(RIFLE_RANGE) is TeamEntity other)
 			_enemyTarget = other;
 
 		// Target can disappear (freed) or be unset.
@@ -513,7 +539,7 @@ public partial class Soldier : MovableTeamEntity
 
 		// Range check: further for a rocket, as long as his team still sees what he can't.
 		bool rocket = CanRocket(_enemyTarget);
-		if (!rocket && !Sight.IsInRange(_enemyTarget, GlobalPosition, AWARE_RADIUS))
+		if (!rocket && !Sight.IsInRange(_enemyTarget, GlobalPosition, RIFLE_RANGE))
 		{
 			_enemyTarget = null;
 			TransitionToNextState();
@@ -546,7 +572,7 @@ public partial class Soldier : MovableTeamEntity
 
 	public override bool IsEngaging(TeamEntity enemy) =>
 		IsInState(TeamEntityStates.ATTACK) && _enemyTarget == enemy
-		&& Sight.IsInRange(enemy, GlobalPosition, AWARE_RADIUS)
+		&& Sight.IsInRange(enemy, GlobalPosition, RIFLE_RANGE)
 		&& HasLineOfSight(GetWorld3D().DirectSpaceState, GlobalPosition + Vector3.Up * 1.4f, enemy, AimPointOf(enemy));
 
 	/// <summary>The weapon his next attack uses. A rocket or a grenade goes first, once; after it he is back on the handgun.</summary>
@@ -581,12 +607,12 @@ public partial class Soldier : MovableTeamEntity
 
 	/// <summary>
 	/// Whether he has a rocket and <paramref name="target"/> is worth it and in reach: a tank or a heli
-	/// within ROCKET_RANGE, that he sees himself (AWARE_RADIUS) or someone of his team spots right now.
+	/// within ROCKET_RANGE, that he sees himself (SIGHT_RANGE) or someone of his team spots right now.
 	/// </summary>
 	private bool CanRocket(TeamEntity target) =>
 		NetRocket && target is (Tank or Heli { IsCrashing: false })
 		&& Sight.IsInRange(target, GlobalPosition, ROCKET_RANGE)
-		&& (Sight.IsInRange(target, GlobalPosition, AWARE_RADIUS) || Spotting.Current?.IsSpotted(_teamMembership, target) == true);
+		&& (Sight.IsInRange(target, GlobalPosition, SIGHT_RANGE) || Spotting.Current?.IsSpotted(_teamMembership, target) == true);
 
 	/// <summary>
 	/// The nearest tank or heli he can fire his rocket at now: one his team spots (he turns to it) or
@@ -774,7 +800,7 @@ public partial class Soldier : MovableTeamEntity
         {
             _awareT = AWARE_CHECK_INTERVAL;
 
-            var enemy = FindRocketTarget() ?? FindVisibleEnemy(AWARE_RADIUS);
+            var enemy = FindRocketTarget() ?? FindVisibleEnemy(RIFLE_RANGE);
             if (enemy != null)
             {
                 _enemyTarget = enemy as TeamEntity;
@@ -873,8 +899,8 @@ public partial class Soldier : MovableTeamEntity
 		_enemyTarget = null;
 		_spotAt = point;
 		SetNewState(TeamEntityStates.SPOT);
+		// He turns there in HandleSpot, slowly.
 		ResetLookout();
-		RotateTowards(new Vector3(point.X, 0, point.Y));
 		Mute();
 	}
 
@@ -1029,9 +1055,18 @@ public partial class Soldier : MovableTeamEntity
 	}
 
 	/// <summary>
-	/// Whether <paramref name="point"/> is where he is looking: his eyes' SOLDIER_FOV cone out to
-	/// AWARE_RADIUS (the one he looks for targets with), or on a Spot order his binoculars' SPOT_FOV
-	/// cone out to SPOT_RANGE. Both follow his eyes, so they sweep with the lookout; nothing behind him.
+	/// What he looks with now: his eyes' cone, or only the narrower, longer one of his binoculars - on a
+	/// Spot order, or in a tank's hatch (aboard something only its commander has them, SetCommanding).
+	/// From synced state only.
+	/// </summary>
+	private (float Fov, float Range) View =>
+		IsInState(TeamEntityStates.SPOT) ? (SPOT_FOV, SPOT_RANGE)
+		: IsInState(TeamEntityStates.BOARDED) && NetBinoculars ? (Tank.SCAN_FOV, Tank.SCAN_RANGE)
+		: (SOLDIER_FOV, SIGHT_RANGE);
+
+	/// <summary>
+	/// Whether <paramref name="point"/> is where he is looking (View). The cone follows his eyes, so it
+	/// sweeps with the lookout; nothing behind him.
 	/// </summary>
 	public bool SightCovers(Vector3 point)
 	{
@@ -1045,11 +1080,8 @@ public partial class Soldier : MovableTeamEntity
 		float dot = look.Dot(to.Normalized());
 		float d2 = to.LengthSquared();
 
-		if (d2 <= AWARE_RADIUS * AWARE_RADIUS && dot >= Mathf.Cos(Mathf.DegToRad(SOLDIER_FOV / 2)))
-			return true;
-		return IsInState(TeamEntityStates.SPOT)
-			&& d2 <= SPOT_RANGE * SPOT_RANGE
-			&& dot >= Mathf.Cos(Mathf.DegToRad(SPOT_FOV / 2));
+		var (fov, range) = View;
+		return d2 <= range * range && dot >= Mathf.Cos(Mathf.DegToRad(fov / 2));
 	}
 
 	/// <summary>
@@ -1061,19 +1093,15 @@ public partial class Soldier : MovableTeamEntity
 		var eye = GlobalPosition + Vector3.Up * 1.5f;
 		float yaw = (float)_eyeAngle + GlobalRotation.Y;
 		var look = new Vector2(-Mathf.Sin(yaw), -Mathf.Cos(yaw));
-		into.Add(new SightCone(eye, look, SOLDIER_FOV, AWARE_RADIUS));
-		if (IsInState(TeamEntityStates.SPOT))
-			into.Add(new SightCone(eye, look, SPOT_FOV, SPOT_RANGE));
-		// Binoculars while aboard something: only the man in a tank's hatch has them (SetCommanding).
-		if (IsInState(TeamEntityStates.BOARDED) && NetBinoculars)
-			into.Add(new SightCone(eye, look, Tank.SCAN_FOV, Tank.SCAN_RANGE));
+		var (fov, range) = View;
+		into.Add(new SightCone(eye, look, fov, range));
 	}
 
 	private void HandleSpot(double delta)
 	{
-		// Pushed around by flocking: keep facing the spot, and look around it as in idle.
-		RotateTowards(new Vector3(_spotAt.X, 0, _spotAt.Y));
-		HandleLookout(delta);
+		// Turns to the spot slowly, then searches the ground around it, slower than in idle.
+		if (TurnTowards(new Vector3(_spotAt.X, 0, _spotAt.Y), SPOT_TURN_SPEED, delta))
+			HandleLookout(delta, SPOT_LOOKOUT_DURATION);
 		// He only watches: no CheckForEnemies, he holds fire whatever comes.
 	}
 
@@ -1123,9 +1151,11 @@ public partial class Soldier : MovableTeamEntity
 
 		if (_alertAt is Vector2 alert)
 		{
-			// Face the spotted enemy, eyes straight ahead, so the next CheckForEnemies looks right at it.
-			RotateTowards(new Vector3(alert.X, 0, alert.Y));
+			// Turn to the spotted enemy, from where he is looking, eyes straight ahead, so CheckForEnemies comes to look right at it.
+			if (_eyeAngle != 0.0)
+				Rotation = new Vector3(0, Rotation.Y + (float)_eyeAngle, 0);
 			ResetLookout();
+			TurnTowards(new Vector3(alert.X, 0, alert.Y), ALERT_TURN_SPEED, delta);
 		}
 		else
 			HandleLookout(delta);
@@ -1195,7 +1225,7 @@ public partial class Soldier : MovableTeamEntity
 	{
 		_lookoutT = 0.0;
 		_eyeAngle = 0.0;
-		_lookoutD = LOOKOUT_DURATION;
+		_lookoutD = 0.0;
 	}
 	
 	private Node3D? FindVisibleEnemy(float radius)
@@ -1450,11 +1480,8 @@ public partial class Soldier : MovableTeamEntity
 		var eye = GlobalPosition + Vector3.Up * 1.4f;
 		var forward = new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
 		var exclude = new Godot.Collections.Array<Rid> { GetRid() };
-		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SOLDIER_FOV, AWARE_RADIUS, exclude);
-
-		// The binoculars: from synced state (NetState, rotation, NetEyeAngle), along his eyes.
-		if (IsInState(TeamEntityStates.SPOT))
-			GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, SPOT_FOV, SPOT_RANGE, exclude);
+		var (fov, range) = View;
+		GameDebug.Current.RegisterSight(GetWorld3D().DirectSpaceState, eye, forward, fov, range, exclude);
 	}
 
 	/// <summary>What _animPlayer is playing, null once it has run out (Idle doesn't loop). Kept here: asking it makes a new string.</summary>

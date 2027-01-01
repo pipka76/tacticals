@@ -7,8 +7,8 @@ using tacticals.Code.Game;
 /// (or the offline game) decides it, so a client never learns more than its team saw:
 /// - Spotted: some unit of the team has the enemy in its view cone, range and line of sight; the
 ///   mark follows it. Nobody sees all round: a vehicle looks ahead of its nose (FovOf / RangeOf), a
-///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order much
-///   further, inside his binoculars' cone.
+///   soldier in the cone he looks for enemies with (Soldier.SightCovers), and on a Spot order instead
+///   in his binoculars' cone, narrower and much further.
 ///   A manned tower or turret (ILookout) spots with its own view - slits or barrel arc, its range -
 ///   in place of the soldier manning it. Whoever is fighting an enemy sees it (TeamEntity.IsEngaging). A tank, gun, turret or rifle that fires is heard (OnShot) and
 ///   Spotted for HeardSeconds, seen or not.
@@ -620,8 +620,8 @@ public partial class Spotting : Node
 	private static float RangeOf(TeamEntity spotter) => spotter switch
 	{
 		Heli => 150f,
-		Artillery => 50f,
-		_ => 60f, // soldiers and tanks have their own cones: Soldier.SightCovers, Tank.SightCovers
+		Artillery => 70f,
+		_ => 70f, // soldiers and tanks have their own cones: Soldier.SightCovers, Tank.SightCovers
 	};
 
 	/// <summary>Full width (degrees) of a vehicle's view cone, centred on its nose (-Z).</summary>

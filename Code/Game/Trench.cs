@@ -60,8 +60,6 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     private const float EYE_HEIGHT = 1.4f;
     /// <summary>How far off straight ahead they see and shoot, either side.</summary>
     private const float HALF_ARC = 70f;
-    /// <summary>Same as a soldier on foot - the cover is advantage enough.</summary>
-    private const float AWARE_RADIUS = 50f;
     private const float AWARE_CHECK_INTERVAL = 0.2f;
     /// <summary>Same as a soldier on foot.</summary>
     private const float ATTACK_INTERVAL = 3.0f;
@@ -428,7 +426,8 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         if (!target.CanBeHurtBy(RIFLE_DAMAGE))
             return false;
 
-        return SeesFrom(post, target);
+        // He sees further than he shoots.
+        return post.Man != null && EyeOf(post).DistanceTo(target.RifleAimPoint) <= Soldier.RIFLE_RANGE && SeesFrom(post, target);
     }
 
     /// <summary>Nearest enemy this man can see over the parapet, one in the air only when there is no other.</summary>
@@ -436,8 +435,8 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     {
         if (HoldFire)
             return null;
-        return Sight.FindNearest(this, EyeOf(post), AWARE_RADIUS, e => !e.IsFlying && IsValidTarget(post, e))
-            ?? Sight.FindNearest(this, EyeOf(post), AWARE_RADIUS, e => e.IsFlying && IsValidTarget(post, e));
+        return Sight.FindNearest(this, EyeOf(post), Soldier.RIFLE_RANGE, e => !e.IsFlying && IsValidTarget(post, e))
+            ?? Sight.FindNearest(this, EyeOf(post), Soldier.RIFLE_RANGE, e => e.IsFlying && IsValidTarget(post, e));
     }
 
     private bool IsOccupant(TeamEntity unit)
@@ -475,7 +474,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
 
         var eye = EyeOf(post);
         var aim = target.RifleAimPoint;
-        if (eye.DistanceTo(aim) > AWARE_RADIUS || !InArc(eye, aim))
+        if (eye.DistanceTo(aim) > Soldier.SIGHT_RANGE || !InArc(eye, aim))
             return false;
 
         return Sight.HasLineOfSight(this, eye, target, aim, CrewRids());
@@ -510,7 +509,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
     {
         foreach (var post in _posts)
             if (post.Man != null)
-                into.Add(new SightCone(EyeOf(post), Front, HALF_ARC * 2f, AWARE_RADIUS));
+                into.Add(new SightCone(EyeOf(post), Front, HALF_ARC * 2f, Soldier.SIGHT_RANGE));
     }
 
     public bool SeesPoint(Vector3 point)
@@ -521,7 +520,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
             if (post.Man == null)
                 continue;
             var eye = EyeOf(post);
-            if (eye.DistanceTo(point) <= AWARE_RADIUS && InArc(eye, point) && Sight.CanSeePoint(this, eye, point, crew))
+            if (eye.DistanceTo(point) <= Soldier.SIGHT_RANGE && InArc(eye, point) && Sight.CanSeePoint(this, eye, point, crew))
                 return true;
         }
         return false;
@@ -556,7 +555,7 @@ public partial class Trench : TeamEntity, IBuildable, IPassengers, ILookout, IBl
         var crew = CrewRids();
         foreach (var post in _posts)
             if (post.Man != null)
-                GameDebug.Current.RegisterSight(space, EyeOf(post), Front, HALF_ARC * 2f, AWARE_RADIUS, crew);
+                GameDebug.Current.RegisterSight(space, EyeOf(post), Front, HALF_ARC * 2f, Soldier.SIGHT_RANGE, crew);
     }
 
     /// <summary>Hits on it, deadly or not: no sound yet. What a hit does is BreakAt.</summary>
