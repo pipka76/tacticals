@@ -119,6 +119,8 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		internal set;
 	}
 
+	public float GroundLevel => _groundLevel;
+
 	public void SetGroundLevel(float val)
 	{
 		_groundLevel = val;

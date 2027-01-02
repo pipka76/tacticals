@@ -10,16 +10,20 @@ sky_material = SubResource("ProceduralSkyMaterial_grass")
 [sub_resource type="Environment" id="Environment_grass"]
 background_mode = 2
 sky = SubResource("Sky_grass")
-ambient_light_source = 3
-ambient_light_color = Color(0.9051985, 0.9240035, 0.9862067, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.7058824, 0.78431374, 0.91764706, 1)
+ambient_light_energy = 0.55
 
 [node name="Plains" type="Node3D" unique_id=592082416]
 script = ExtResource("1_dup03")
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=460355835]
-transform = Transform3D(1, 0, 0, 0, 0.17364822, 0.9848077, 0, -0.9848077, 0.17364822, 50, 1000, 50)
-light_energy = 2.0
+transform = Transform3D(0.7880108, 0.4851479, -0.3790391, 0, 0.6156615, 0.7880108, 0.6156615, -0.6209609, 0.4851479, 50, 1000, 50)
+light_color = Color(1, 0.9411765, 0.8235294, 1)
+light_energy = 1.15
 shadow_enabled = true
+shadow_blur = 1.5
+directional_shadow_max_distance = 260.0
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1596920355]
 environment = SubResource("Environment_grass")

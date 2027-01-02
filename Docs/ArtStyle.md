@@ -127,6 +127,8 @@ for mesh, world in {o.data: o.matrix_world for o in meshes}.items():
 
 Select everything that belongs to one unit together (hull, turret, barrel), so they share one gradient.
 
+Model colours are changed in Blender and exported again, never overridden in Godot or by code (team colours aside).
+
 ## Decals
 
 Small flat images for what would be silly to model: a star, a unit number, hazard stripes, a crate's icon. One or two colours,
@@ -176,8 +178,7 @@ Trees, crate, sandbags and tent only need the new colours.
 ### Ground
 - Flat height bands, hard edges, no ground texture. New `Minimap.BandColors`, low to high:
   `#6f9f48` `#7eac4f` `#90b858` `#a5bf64` `#bcc272` `#cdbf86` `#dccfa8`. Only the lowest has been tried in a render; tune the rest in game.
-- `Plains` passes `ground_color` = `DarkGreen`, which darkens every band. Pass `BandColors[0]` instead, and the ground gets
-  exactly the colours the minimap shows.
+- `Plains` gives ground and grass the brightness of `BandColors[0]`, so both get exactly the colours the minimap shows.
 - Grass tufts take their band's colour, at most 15% darker. They are trim, not detail: short, few, clumped.
 - Sand `#f0dcaa`. Dirt, craters and trench walls are `Dirt`. Scorch marks have a faceted edge, not a blurry one.
 
@@ -192,10 +193,10 @@ Trees, crate, sandbags and tent only need the new colours.
   have. Keep the big slow waves and make them faceted.
 
 ### Light and sky
-- Sun: warm `#fff0d2`, energy 1.15, pitch -52°, yaw -38°, soft shadow edge (`shadow_blur` 1.5). Today it is white, energy 2 and
-  almost overhead (-80°), so sides are dark and shadows hide under things.
+- Sun: warm `#fff0d2`, energy 1.15, pitch -52°, yaw -38°, soft shadow edge (`shadow_blur` 1.5). Shadows reach 260 m
+  (`directional_shadow_max_distance`), since the ground is about 130 m away at the furthest zoom.
 - Ambient: a flat colour, `#b4c8ea`, energy 0.55, so shadows are blue rather than black. Sky `#a9d3e6`.
-- One setup for Plains, Campain Demo and the menu background.
+- One setup for every level: Plains and Campain Demo have it, the menu background not yet.
 
 ### Effects
 - Solid low-poly pieces that shrink away; no soft see-through puffs (tried for smoke, looked wrong).
@@ -233,7 +234,7 @@ Trees, crate, sandbags and tent only need the new colours.
 
 In this order, since each step makes the next easier to judge:
 
-1. **Light and ground:** sun, ambient, `ground_color`, `BandColors`. No model work, and the biggest change on screen.
+1. **Light and ground:** done, except the new `BandColors` and the menu background.
 2. **Team colours** in `Soldier.cs`.
 3. **Import script:** an `EditorScenePostImport` in C# that turns `VertexColorUseAsAlbedo` on for every surface with vertex
    colours. Tried in GDScript in a scratch project: it fixes the first-surface problem from step 5 above.

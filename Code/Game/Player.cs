@@ -65,6 +65,8 @@ public partial class Player : Node3D
 	#endregion
 	
 	private const float CAM_MOVE_SPEED = 50f;
+	/// <summary>Seconds a jump of the camera (the maps, a notification, a unit's icon) takes, however far.</summary>
+	private const float GLIDE_SECONDS = 0.2f;
 	private const float VIEW_DISTANCE = 1000f;
 	private const float CLICK_COOLDOWN = 0.2f;
 	private const float FORMATION_SPACING = 2f;   // distance between soldiers (XZ)
@@ -403,6 +405,41 @@ public partial class Player : Node3D
 		}
 	}
 
+	/// <summary>A jump of the camera under way: the ground point it goes to, and where the rig and the ground under it were at the start.</summary>
+	private sealed record Glide(Vector3 Target, Vector3 From, float FromGround)
+	{
+		public float Seconds;
+	}
+	private Glide _glide;
+
+	/// <summary>Sends the camera gliding to look at this ground point. Another one on the way goes on from where it is.</summary>
+	private void GlideTo(Vector3 target) => _glide = new Glide(target, this.Position, _inputs.GroundLevel);
+
+	/// <summary>
+	/// One frame of the glide. Where it ends is worked out anew each time, so zooming or turning on the
+	/// way still ends on the spot. The height eases along too, instead of riding over every hill passed.
+	/// </summary>
+	private void UpdateGlide(IGameMap map, double delta)
+	{
+		// A long frame (ground drawn for the first time) must not skip the glide.
+		_glide.Seconds += Mathf.Min((float)Spectating.RealDelta(delta), 1f / 30f);
+		float t = Mathf.SmoothStep(0f, 1f, _glide.Seconds / GLIDE_SECONDS);
+
+		LookAtGround(map, _glide.Target);
+		KeepViewOnMap(map);
+		if (t >= 1f)
+		{
+			_glide = null;
+			return;
+		}
+
+		float ground = GroundHeightNear(map, new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z));
+		this.Position = _glide.From.Lerp(this.Position, t);
+		_inputs.SetGroundLevel(Mathf.Lerp(_glide.FromGround, ground, t));
+		// LookAtGround left the camera at the height of the end.
+		_godCamera.Position = new Vector3(_godCamera.Position.X, _inputs.CameraY, _godCamera.Position.Z);
+	}
+
 	// Called every frame. 'delta' is the elapsed time since the previous frame.
 	/// <summary>
 	/// Draws a blast once just behind the ground in the middle of the view, hidden by it, so the
@@ -429,8 +466,9 @@ public partial class Player : Node3D
 		{
 			// Height of the ground the camera rides over. Sampled at the nearest point of the map, so
 			// over the sea round it the camera keeps the edge's height instead of dropping to 0.
-			var camBaseLevel = GroundHeightNear(map, new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z));
-			PlayerInput.Current.SetGroundLevel(camBaseLevel);
+			// A glide eases it itself.
+			if (_glide == null)
+				PlayerInput.Current.SetGroundLevel(GroundHeightNear(map, new Vector2(this.GlobalPosition.X, this.GlobalPosition.Z)));
 
 			// Ground truth of what is actually closed off; no-ops unless the debug overlay is on.
 			GameDebug.Current?.RegisterBlockedCells(map.PathField, MovementDomain.Ground);
@@ -467,20 +505,23 @@ public partial class Player : Node3D
             }
         }
 		
-		this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)Spectating.RealDelta(delta) * CAM_MOVE_SPEED;
+		if (_glide == null)
+			this.Position += new Vector3(_inputs.PlayerMove.X, 0,  _inputs.PlayerMove.Y) * (float)Spectating.RealDelta(delta) * CAM_MOVE_SPEED;
 		// Right click on the big map: look at that spot and close the map.
 		if (bigMap != null && _hasHover && Input.IsActionJustPressed("context_menu"))
 		{
-			LookAtGround(map, _hoverPos);
+			GlideTo(_hoverPos);
 			// Deferred: PlayerInput runs after this and, with the map already closed, would take the
 			// same right click for a cancel.
 			Callable.From(map.ToggleMinimap).CallDeferred();
 		}
-		// A clicked notification, unit icon or spot on the corner map: the same jump.
+		// A clicked notification, unit icon or spot on the corner map: the same glide.
 		if (map != null && _inputs.LookAtRequest is { } spot)
-			LookAtGround(map, new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
+			GlideTo(new Vector3(spot.X, GroundHeightNear(map, spot), spot.Y));
 		_inputs.LookAtRequest = null;
-		if (map != null)
+		if (map != null && _glide != null)
+			UpdateGlide(map, delta);
+		else if (map != null)
 			KeepViewOnMap(map);
 
 		// Last, so a route committed on this frame is already cleared when the marker is drawn.

@@ -632,8 +632,9 @@ public partial class Plains : Node3D, IGameMap
 			material.SetShaderParameter("height_range", maxH - minH);
 		}
 
+		// As bright as the lowest band itself, so ground and grass show the minimap's very colours.
 		_groundMaterial = new ShaderMaterial { Shader = GroundShader };
-		_groundMaterial.SetShaderParameter("ground_color", Colors.DarkGreen);
+		_groundMaterial.SetShaderParameter("ground_color", Minimap.BandColors[0]);
 		SetBands(_groundMaterial);
 
 		// A copy: the menu background draws the same grass mesh with the bands off.
@@ -641,6 +642,7 @@ public partial class Plains : Node3D, IGameMap
 		if (_grassMaterial != null)
 		{
 			SetBands(_grassMaterial);
+			_grassMaterial.SetShaderParameter("grass_color", Minimap.BandColors[0]);
 			_grassMaterial.SetShaderParameter("band_strength", 1f);
 			_grassMaterial.SetShaderParameter("fade_start", GRASS_FADE_START);
 			_grassMaterial.SetShaderParameter("fade_end", GRASS_FADE_END);
