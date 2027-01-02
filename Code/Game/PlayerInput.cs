@@ -19,7 +19,7 @@ public partial class PlayerInput : MultiplayerSynchronizer
 		float NearFov, float FarFov, float NearHeight, float FarHeight, float NearPitch, float FarPitch, float Start, float Notches);
 
 	// A player stays close, through one narrow lens (only the camera moves), for a toy-like look.
-	private static readonly ZoomRange PLAYER_ZOOM = new(35f, 35f, 25f, 110f, -40f, -55f, 0.5f, 25f);
+	private static readonly ZoomRange PLAYER_ZOOM = new(35f, 35f, 25f, 200f, -40f, -55f, 0.5f, 25f);
 	// A spectator needs the whole battle in view.
 	private static readonly ZoomRange SPECTATOR_ZOOM = new(5f, 120f, 5f, 300f, -15f, -60f, 0.39f, 57.5f);
 	private const float YAW_SENSITIVITY = 0.005f; // radians per pixel
